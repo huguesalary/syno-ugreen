@@ -1,0 +1,350 @@
+= syno-ugreen
+:toc:
+:source-highlighter: rouge
+
+`syno-ugreen` converts an existing Synology DSM storage pool (SHR, SHR-2, RAID 0-1-5-6-10, Basic, and JBOD), into a UGREEN UGOS storage pool.
+
+== Supported pool types
+
+The array keeps its RAID level. UGOS shows the converted pool as:
+
+[cols="2,1,2,1",options="header"]
+|===
+| DSM storage pool | md level | UGOS storage pool | Tested
+
+| Basic (1 disk)
+| `raid1`
+| RAID 1 (1 disk)
+| Yes
+
+| JBOD
+| `linear`
+| JBOD
+| Yes
+
+| RAID 0
+| `raid0`
+| RAID 0
+| Not yet
+
+| RAID 1
+| `raid1`
+| RAID 1
+| Not yet
+
+| RAID 5
+| `raid5`
+| RAID 5
+| Yes, as SHR
+
+| RAID 6
+| `raid6`
+| RAID 6
+| Yes, 4 disks
+
+| RAID 10
+| `raid10`
+| RAID 10
+| Yes, without LVM
+
+| SHR made of one array (2 disks: `raid1`, 3 or more: `raid5`)
+| `raid1` or `raid5`
+| RAID 1 or RAID 5
+| Yes, 4 disks
+
+| SHR made of several arrays (disks of different sizes, or replaced with bigger ones)
+| `raid1` or `raid5`
+| RAID 1 or RAID 5, the size of the first array
+| Yes, 4 disks, after `consolidate`
+
+| SHR-2 (4 or more disks)
+| `raid6`
+| RAID 6
+| Not yet
+|===
+
+A UGOS pool has a single array. For an SHR or SHR-2 pool made of several arrays, `consolidate`
+first moves everything onto the array that covers all the disks; see <<several-arrays>>.
+
+== How to use
+
+=== Short TL;DR
+
+. Physically move your HDDs from the Synology NAS to the UGREEN NAS
+. Copy the `syno-ugreen` binary to the UGOS
+. Run, in order
+.. `syno-ugreen inspect` (read-only report: members, names, UGOS pools, planned names)
+.. `syno-ugreen preflight`
+.. `syno-ugreen phase1`
+.. `syno-ugreen phase2`
+.. `syno-ugreen phase3`
+.. `syno-ugreen phase4`
+
+  inspect     read-only report: members, names, UGOS pools, planned names
+  preflight   assemble read-write, plan names, record a file sample manifest
+  phase1      shrink btrfs by --shrink, save the first 4 MiB
+  phase2      stop storage_serv, insert the LVM layer in place
+  phase3      rename md to the local UGREEN-DATA name, partition names, grow + label, ugacl on
+  phase4      insert pool/volume rows, start storage_serv, wait for UGOS to mount, quota on
+  status      print recorded state
+  rollback    undo: restore the DB and/or remove the LVM layer
+
+
+In other words, with this tool you can physically move your drives from your Synology NAS to your UGREEN NAS and convert your Synology pool to a UGOS pool
+
+This tool was written with the substantial help of AI.
+
+== Tested on
+
+* *Source:* Synology DS918+, DSM `7.4.1-90080 Update 2`:
+** 4-disk RAID10 with btrfs _without LVM_ (see note below)
+** SHR on 4 × 128 GB SATA SSDs (RAID5, MBR partition tables) with four volumes: two btrfs, two
+   ext4, and DSM's `syno_vg_reserved_area`
+** JBOD on the same 4 SSDs (md `linear`) with the same four volumes
+* *Target:* UGREEN DXP4800 Pro, UGOS system version `1.21.1.0016`
+
+It was also tested on a 2-disk test array on the DXP4800 Pro's M.2 NVMe drives.
+
+In the SHR test, all 17,182 test files on each volume matched after the conversion, shared
+folders worked on both btrfs and ext4 volumes, and the pool came back after a reboot.
+
+In the JBOD test, all test files matched on the UGREEN after phase4, and again on the Synology
+after `rollback`: DSM mounted all four volumes as before.
+
+`consolidate` was tested on an SHR pool made of two arrays: three 128 GB SSDs and an HDD made to
+look smaller, so that DSM built a RAID5 on all four disks and a second RAID5 on the three SSDs.
+A 270 GB btrfs volume spanned both arrays and a 20 GB ext4 volume was on the second one.
+`consolidate` shrank the btrfs volume by 35 GB and moved the ext4 volume onto the first array.
+UGOS then took the pool over and mounted both volumes. After `rollback`, DSM mounted both
+volumes again, with the second array back in the volume group.
+
+IMPORTANT: The Synology NAS used in my testing was originally setup using DSM 6.x, with the "Better performance" (single volume) option _without LVM_. It was later upgraded to DSM 7, but the pool wasn't changed.
+
+== Before you start
+
+You need:
+
+* a backup of your data
+* all the array's disks in the NAS's internal bays or M.2 slots (not USB)
+* root access
+
+Two layouts work, with btrfs or ext4:
+
+* *The filesystem directly on the md array* (a DSM "RAID" pool with one volume). Tested with
+  btrfs. Not tested yet with ext4: phase1 shrinks ext4 with `e2fsck -f` and `resize2fs` while
+  it is unmounted, which can take a long time on a large filesystem.
+* *LVM on the md array, with volumes in it* (a DSM pool with several volumes, or SHR on disks
+  of one size). Tested with btrfs and ext4 volumes in the same pool. Phase1 has nothing to do,
+  and phase2 renames the volume group and its volumes instead of moving data.
+
+Shut DSM down from its power menu before taking the disks out. Disks pulled from a running
+NAS have different event counts, and their ext4 volumes need journal recovery: preflight
+refuses both.
+
+For ext4, phase3 turns on the features UGOS gives its own ext4 volumes: `dir_index`, `ugacl`,
+`quota` and `project`. DSM indexes large directories but leaves `dir_index` off, and its indexes
+use different hash values from a standard kernel's. Phase3 turns `dir_index` on, runs a read-only
+`e2fsck`, and turns it off again if any index doesn't match. With `dir_index` off, the UGOS kernel
+ignores DSM's indexes and reads those directories in full: every file stays reachable, large
+folders are a little slower to search, and rollback leaves the indexes as DSM made them. The ext4
+must be clean and have 256-byte inodes.
+
+Don't use `--full-check` on a DSM btrfs volume: `btrfs check` reports DSM's own trees and items
+as errors.
+
+An SHR pool made of several arrays needs one extra step first, `consolidate`. See
+<<several-arrays>>.
+
+The tool stops if it finds thin or snapshot volumes, other filesystems, or a btrfs that spans
+several devices.
+
+Unmount everything on the array first. Synology encrypted shared folders stay encrypted,
+and UGOS cannot read them. Copy those out separately.
+
+== Usage
+
+Copy `syno-ugreen-linux-amd64` to the NAS. Run each step as root, one at a time, and read
+the output before you run the next one. Steps that change anything ask you to type `yes`.
+
+First, find the array UUID of the pool to convert:
+
+[source,sh]
+----
+./syno-ugreen-linux-amd64 inspect
+----
+
+Without `--array-uuid`, `inspect` lists the Synology pools whose disks are in the NAS: their
+disks, their arrays, and the line to paste for each. It leaves out DSM's own system partitions
+and pools UGOS already has, and warns about a pool with disks missing. With several pools,
+convert them one at a time; each becomes the next free UGOS pool.
+
+Then:
+
+[source,sh]
+----
+S="./syno-ugreen-linux-amd64 --array-uuid <array-uuid>"   # as inspect printed it
+
+$S inspect            # read-only report on that array
+$S preflight          # checks, plans the names, records a sample of files
+$S phase1             # makes btrfs 1 GiB smaller, saves the first 4 MiB
+$S phase2             # stops storage_serv, puts LVM under the filesystem
+$S phase3             # gives the array and partitions UGOS names, turns on ugacl
+$S phase4             # adds the pool to UGOS's database, starts storage_serv, turns on quota
+----
+
+After phase4, check the pool in the UGOS UI, create a folder on it, and reboot once.
+
+Other commands and options:
+
+* `status` shows how far a run got.
+* `rollback` undoes everything: it restores UGOS's database, removes the LVM the tool added
+  (or gives DSM's LVM its original names back), turns off the filesystem features phase3
+  turned on, and puts back the original array name, filesystem labels and partition names.
+  Last, it stops the array, so UGOS doesn't list it as an "External storage pool" and the
+  disks are ready to move.
+* `--full-check` runs `btrfs check` in phase2.
+* Flags can go before or after the command.
+
+Each run keeps its state, log, file sample and backups in `/root/syno-ugreen/<uuid>/`
+(change it with `--state-dir`).
+
+[[several-arrays]]
+=== SHR pools made of several arrays
+
+DSM builds an SHR pool from several arrays when the disks have different sizes, or were
+replaced with bigger ones: one array over all the disks, and one more for each extra layer of
+space on the bigger disks. LVM joins them into one volume group. A UGOS pool has a single
+array, so `consolidate` first moves everything onto the array that covers all the disks.
+
+`inspect` without `--array-uuid` lists such a pool's arrays and marks the one to pass: the one
+with a member on every disk. Pass its UUID, and run `consolidate` before `preflight`. If you forget,
+`preflight` lists the other arrays it finds on the same disks and asks before going on:
+
+[source,sh]
+----
+$S consolidate        # moves every volume onto this array, then takes the others out of the volume group
+$S preflight          # then on as usual
+----
+
+`consolidate`:
+
+. assembles the pool's other arrays, found on the same disks, and checks they are all in the
+  volume group
+. shrinks btrfs volumes if the data wouldn't fit on the first array. It keeps a tenth of each
+  volume's data, and at least 256 MiB, free. ext4 volumes aren't shrunk.
+. moves everything onto the first array with `pvmove`. This copies the data, so it can take
+  hours. If it is interrupted, run `consolidate` again: it resumes where it stopped.
+. takes the other arrays out of the volume group, and stops them
+
+Afterwards, the space on the other arrays isn't used. That's what a UGOS pool on the same disks
+would give you too: UGOS RAID uses the smallest disk's size on every disk.
+
+If the data doesn't fit on the first array even after shrinking, `consolidate` stops before
+changing anything.
+
+`rollback` puts the other arrays back into the volume group, as empty space, and grows the
+shrunk volumes back to their original sizes. The data stays on the first array.
+
+=== Going back to DSM
+
+Run `rollback` on the UGREEN _before_ you move the disks back to the Synology.
+
+Without it, DSM shows a healthy pool with no volumes, and the data looks gone. DSM assembles the
+array, but it doesn't recognise UGOS's names for the volume group and volumes, so it mounts
+nothing. Even with the names put back by hand, DSM's kernel refuses to mount a filesystem with
+UGOS's `ugacl` feature, and DSM's tools can't turn it off. The data is still there: DSM leaves the
+volumes alone.
+
+If this happens, don't create or repair anything in DSM's Storage Manager: creating a volume
+would overwrite the data. Shut DSM down, put the disks back in the UGREEN, run `rollback` there,
+then move the disks to the Synology.
+
+== How it works
+
+UGOS only takes over an array when three things are true:
+
+. UGOS's database (`/etc/nas_storage/storage_db.db`) has a row for the pool and a row for
+  its volume.
+. The array holds an LVM volume group named `+ug_<id>_<time>_poolN+` with one volume
+  named `volumeN`. The `<id>` is the end of the NAS's MAC address (`DDEEFF` for
+  `aa:bb:cc:dd:ee:ff`). Like UGOS, the tool takes the MAC of the first network interface
+  in kernel order, skipping loopback, Docker, VM and bridge interfaces.
+. The array's name is `UGREEN-DATA-<platform>-<last 6 characters of the NAS serial>`.
+  Every UGOS array on a NAS has this same name. The tool reads the serial from
+  `/tmp/factory/sn.txt` (or DMI). Neither name is copied from other pools; the tool only
+  warns if an existing pool uses a different one.
+
+A Synology volume has btrfs directly on the array, with no LVM. To add LVM without moving
+the data, the tool:
+
+. makes btrfs 1 GiB smaller, so the end of the array is free
+. saves the first 4 MiB of the array
+. writes LVM's header over those first 4 MiB
+. writes the saved 4 MiB into the free space at the end
+. creates the volume so it starts with that copy, then continues with the rest of the
+  array in order
+
+The volume then reads exactly like the original filesystem.
+
+The UGOS file manager needs two more things. Without them, creating a folder fails with
+"insufficient volume capacity or directory quota".
+
+* *ugacl:* a btrfs feature for UGREEN permissions. Phase3 turns it on. Only UGOS can
+  mount a btrfs that has it, so `rollback` turns it off again.
+* *btrfs quota:* phase4 turns it on. Afterwards, `btrfs quota status` reports
+  "incompatible quota version". That is normal on UGOS.
+
+== Simulation
+
+A simulation runs every step on a test array made from files, without touching UGOS or
+your disks:
+
+[source,sh]
+----
+./syno-ugreen-linux-amd64 --simulate-dir /root/simulate simulate
+----
+
+It builds a Synology-style array from four loop devices and runs preflight to phase4, then
+rollback. After each step it checks each filesystem and compares every file. Its database
+changes go into a copy, and it never stops or starts storage_serv. When it passes, it deletes
+everything it made. When it fails, it leaves everything for you to look at. Run
+`simulate-cleanup` afterwards.
+
+`--simulate-layout` picks what the test array holds:
+
+* `btrfs`: btrfs directly on the array
+* `ext4`: ext4 directly on the array
+* `lvm`: LVM on the array, with a btrfs volume, an ext4 volume and DSM's `syno_vg_reserved_area`
+* `shr`: the `lvm` layout over two arrays, like SHR on disks of different sizes. The btrfs volume
+  spans both arrays and the ext4 volume is on the second one, so `consolidate` has to shrink the
+  btrfs volume and move both.
+* `shr3`: the same over three arrays, like SHR on disks of three sizes. The third array is a RAID1
+  on two of the disks, and the btrfs volume spans all three.
+* `all` (the default): each of the above in turn
+
+The default folder is `/volume1/syno-ugreen-simulation`. Each layout needs about 5 GB.
+
+A simulation can't test the part where UGOS takes over the pool, because UGOS ignores loop
+devices. In its place, phase4 mounts each volume with the options UGOS uses and creates a
+shared folder on it the way UGOS's file manager does. Only a real disk can test UGOS itself.
+
+== Testing every DSM pool type
+
+`build-dsm-array` (in `../build-dsm-array`) tests syno-ugreen on every kind of Synology storage
+pool. It builds a test pool on spare disks in a Synology NAS, ejects them while DSM keeps
+running, and after the round trip through the UGREEN, checks the pool and its test data. See
+`../build-dsm-array/README.adoc`.
+
+`syno-ugreen verify <volume>...` checks build-dsm-array's test files on a volume against their
+checksum list, for example on `/volume7` after phase4, before `rollback`.
+
+== Build
+
+syno-ugreen and build-dsm-array are two programs in one Go module; the code they share is in
+`../internal`. From the repository's top folder:
+
+[source,sh]
+----
+go test ./...
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o syno-ugreen/syno-ugreen-linux-amd64 ./syno-ugreen
+----

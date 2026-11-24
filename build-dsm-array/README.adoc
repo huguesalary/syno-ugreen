@@ -1,0 +1,159 @@
+= build-dsm-array
+:toc: macro
+
+Tests syno-ugreen on every kind of Synology storage pool. It builds a test pool on a Synology NAS,
+fills it with test data, and makes its disks safe to pull while DSM keeps running. You move the
+disks to a UGREEN NAS, convert the pool with syno-ugreen, roll it back, and put the disks back in
+the Synology. `build-dsm-array check` then checks that DSM sees the same pool as before and
+that every test file is intact.
+
+It records each result, with the NAS model and DSM release, so you can share them.
+
+toc::[]
+
+== What you need
+
+* A Synology NAS with DSM 7, and root access to it over SSH.
+* *Test disks*: one to four disks in the Synology that hold nothing you want to keep. The
+  suite erases them before every build. They can sit next to disks holding real data: the
+  suite never touches a disk you didn't name as a test disk, nor any pool it didn't create.
+* A UGREEN NAS with UGOS, root access to it, and the syno-ugreen binary on it (see
+  `../syno-ugreen/README.adoc`).
+* Drive bays that can be hot-swapped on both NASes. The suite never needs DSM to shut down.
+  If your Synology's bays aren't hot-swappable, shut it down before pulling the disks instead.
+
+With fewer than four test disks, the cases needing more disks are listed as not possible.
+
+SHR over disks of two sizes needs one disk smaller than the others. Without one, the suite makes
+a disk look smaller with a permanent HPA (`hdparm -N p<sectors>`), on both NASes: 85% of the size
+of the other disks. It prefers a disk of another size (a bigger HDD next to SSDs: SSDs often don't
+support HPA), else one of the same size. The next case that uses the disk gives it its full size
+back. Either way, the build asks you to pull that disk and put it back once (DSM keeps running):
+the kernel only shows a disk's new size after it has lost power, and otherwise undoes the change. `disks` shows a disk made smaller. If you stop using the suite, give it its full size back
+with `hdparm --yes-i-know-what-i-am-doing -N p<native sectors> /dev/sdX`; `hdparm -N /dev/sdX`
+shows both numbers.
+
+== Build it
+
+build-dsm-array and syno-ugreen are two programs in one Go module. From the repository's top
+folder:
+
+[source,sh]
+----
+go test ./...
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o build-dsm-array/build-dsm-array-linux-amd64 ./build-dsm-array
+----
+
+Copy `build-dsm-array-linux-amd64` to the Synology, for example to `/root`. Run every command
+below as root on the Synology.
+
+== Set up
+
+[source,sh]
+----
+./build-dsm-array-linux-amd64 disks          # list the disks, their bays and pools
+./build-dsm-array-linux-amd64 disks 3 4      # make bays 3 and 4 the test disks
+./build-dsm-array-linux-amd64 probe          # find DSM's name for each pool type (changes nothing)
+./build-dsm-array-linux-amd64 status         # the cases, their results, what the test disks allow
+----
+
+`disks` refuses a disk that is in a pool the suite didn't create. Test disks are remembered by
+serial number, so a different disk later put in the same bay is not a test disk.
+
+`probe` only asks DSM for size estimates, which change nothing. It needs free disks: as many as
+the pool type needs, up to four. Some models don't offer SHR; `probe` then says DSM refused it,
+and the SHR cases are listed as not possible.
+
+The suite keeps its state in `/root/build-dsm-array` (`-state-dir` to change it).
+
+== Run a case
+
+. `./build-dsm-array-linux-amd64 next` builds the next case that hasn't passed. It names the
+  test disks it will erase and waits for you to type `yes`. It then:
+.. deletes the pool of the previous case, if it was on these disks;
+.. erases the disks;
+.. creates the pool and its volumes through DSM's own web API (`synowebapi`), so they're the
+   same as Storage Manager's;
+.. writes test data to each volume;
+.. ejects the disks: unmounts the volumes, stops the arrays, takes the disks out of DSM's
+   system arrays and detaches them. DSM keeps running.
++
+It prints the disks to pull and the syno-ugreen commands for the case.
+. Move the disks to the UGREEN and run the printed commands, including `rollback`.
+. Put the disks back in the Synology, in the same bays, and run
+  `./build-dsm-array-linux-amd64 check`. DSM doesn't reassemble a pool whose disks come back
+  while it runs, so `check` does it the way Storage Manager's Online Assemble does. It then
+  compares the pool, its arrays, LVM and volumes with what was built, verifies the test data and
+  records PASS or FAIL.
+
+`build <case>` builds a given case instead of the next one. `skip <case>` makes `next` pass over
+a case (`status` shows it as SKIP); `unskip <case>` makes it pending again. `-no-eject` leaves the pool online
+after the build; `eject` does it later.
+
+Only pools whose description starts with `build-dsm-array:` are ever deleted.
+
+=== DSM's own system
+
+DSM keeps its system (`md0`, its root filesystem) on the disks it has set up. It stays up with
+none left, but can't create or reassemble pools, and a reboot then may not bring it back: pulling
+every copy of it while DSM ran once left a NAS that showed DSM's installer. So:
+
+* The suite picks the case's disks so that, when it can, one with an in-sync copy of DSM's system
+  stays out of the case. DSM then keeps working throughout, and the disks are pulled hot.
+* When every disk with DSM's system is in the case (a case using every bay), it doesn't erase one
+  of them; DSM clears it when it creates the pool. These disks then hold every copy of DSM's
+  system, so they can't be pulled while DSM runs: the build waits for DSM to finish copying its
+  system onto them and tells you to shut DSM down. After the round trip, put the disks back and
+  turn DSM on, then run `check`.
+* `eject` refuses to take the last in-sync copy of DSM's system.
+
+`disks` shows which disks hold DSM's system.
+
+== The cases
+
+Each case is a pool type and a number of disks; its name says both, for example `raid5-3`.
+Every case has two volumes, one btrfs and one ext4, so each pool type is tested with both
+filesystems and with more than one volume.
+
+By default the suite builds each distinct layout once, with the fewest disks it needs. A layout
+that is only a bigger version of another is left out, since syno-ugreen handles both the same way:
+
+[cols="1,3",options="header"]
+|===
+| Case | What it covers
+
+| `basic-1` | `raid1` with one member
+| `jbod-1` | `linear`
+| `raid0-2` | `raid0`
+| `raid5-3` | `raid5`
+| `raid6-4` | `raid6`
+| `raid10-4` | `raid10`
+| `shr-1` | SHR's own partitions
+| `shr-sizes-3` | SHR over disks of two sizes: two arrays of different levels (`raid5` and
+  `raid1`), with a volume across both
+| `basic-1-nolvm-btrfs` | No LVM: a single-volume pool, btrfs directly on the array
+| `basic-1-nolvm-ext4` | No LVM: a single-volume pool, ext4 directly on the array
+|===
+
+The no-LVM cases are the pools DSM 6 made by default ("better performance"), which NASes set up
+then still have. Their single volume is the whole array, so they test one filesystem each.
+DSM 7 still makes them through its API, but its wizard only offers them with
+`allow_create_single_pool="yes"` in `/etc/synoinfo.conf`; if DSM refuses to make one, set that.
+
+Left out:
+
+* RAID 1 on 2 to 4 disks is Basic with more members.
+* JBOD, RAID 0 and RAID 5 on more disks are the same md level with more members.
+* SHR on 2 to 4 disks of one size is SHR's partitions holding `raid1` or `raid5`. SHR-2 is SHR's
+  partitions holding `raid6`.
+* Other levels without LVM: the level under the filesystem doesn't change what syno-ugreen does.
+
+`-tier full` builds every pool type at every disk count from 1 to 4, then SHR and SHR-2 over disks
+of two sizes, then every pool type but SHR at every disk count without LVM, with btrfs and with
+ext4.
+
+== Share your results
+
+`./build-dsm-array-linux-amd64 status` prints your NAS model and DSM release, then every case
+with its result. A failed case shows its first problem; `/root/build-dsm-array/results.json`
+has all of them.
