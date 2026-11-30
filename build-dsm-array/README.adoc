@@ -1,6 +1,11 @@
 = build-dsm-array
 :toc: macro
 
+[IMPORTANT]
+====
+THIS README WAS FULLY AI GENERATED AND UNREVIEWED AT THE MOMENT
+====
+
 Tests syno-ugreen on every kind of Synology storage pool. It builds a test pool on a Synology NAS,
 fills it with test data, and makes its disks safe to pull while DSM keeps running. You move the
 disks to a UGREEN NAS, convert the pool with syno-ugreen, roll it back, and put the disks back in
