@@ -1,18 +1,10 @@
 = syno-ugreen
-:toc:
+:toc: macro
 :source-highlighter: rouge
 
 `syno-ugreen` converts an existing Synology DSM storage pool (SHR, SHR-2, RAID 0-1-5-6-10, Basic, and JBOD), into a UGREEN ugreenS storage pool.
 
-It was built with _substantial_ help from AI. 
-
-I'm not comfortable with Linux filesystem primitives and wouldn't have been able to build this myself in such a short amount of time.
-
-However, I took great care to test it — at first, with my own data (bad idea, but I got lucky).
-
-Ultimately, though, I didn't want to release a tool I hadn't thorougly tested, so I bought 4 cheap 128GB SSDs to specifically build DSM storage pools and test migrating them to UGREEN ugreenS with `syno-ugreen`. I also shucked a 2TB USB drive to get its HDD, allowing me to test more complex storage pool setups (`shr-sizes-3` in the table below).
-
-That being said:
+It was built with _substantial_ help from AI.
 
 [[disclaimer]]
 [IMPORTANT]
@@ -20,11 +12,9 @@ That being said:
 *Disclaimer*: This software is provided "as is," without warranty of any kind, express or implied. Modifying storage pools, file systems, or system configurations carries inherent risks. The author(s) shall not be held liable for any data loss, corruption, hardware damage, or system instability resulting from the use or misuse of this tool. *Always back up your data before proceeding*. Use entirely at your own risk.
 ====
 
-And another disclaimer:
-
 [NOTE]
 ====
-Because this program was developed with significant help from AI, it certainly contains AI'isms that will trigger some people.
+*Disclaimer*: Because this program was developed with significant help from AI, the source code certainly contains AI'isms that will trigger some people.
 
 I spent a decent amount of time reading the codebase, refactoring long-winded comments, taking out non-sense, etc.
 
@@ -32,6 +22,8 @@ However, it is now almost midnight on Sunday Nov. 29th, and my goal was to get t
 
 I will go eventually go back and keep cleaning up AI'ism where needed.
 ====
+
+toc::[]
 
 == Supported conversions
 
