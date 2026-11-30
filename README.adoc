@@ -162,8 +162,6 @@ The `preflight` phase check the array and records the hash of a random sample of
 
 ==== `phase` `n`
 
-"Phases" are what 
-
 Each `phase1`, `phase2`, `phase3` and `phase4` must be run one after the other. Each phase indicates which one must be called next.
 
 ==== `status`
