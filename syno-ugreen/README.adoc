@@ -2,349 +2,633 @@
 :toc:
 :source-highlighter: rouge
 
-`syno-ugreen` converts an existing Synology DSM storage pool (SHR, SHR-2, RAID 0-1-5-6-10, Basic, and JBOD), into a UGREEN UGOS storage pool.
+`syno-ugreen` converts an existing Synology DSM storage pool (SHR, SHR-2, RAID 0-1-5-6-10, Basic, and JBOD), into a UGREEN ugreenS storage pool.
 
-== Supported pool types
+It was built with _substantial_ help from AI. 
 
-The array keeps its RAID level. UGOS shows the converted pool as:
+I'm not comfortable with Linux filesystem primitives and wouldn't have been able to build this myself in such a short amount of time.
 
-[cols="2,1,2,1",options="header"]
+However, I took great care to test it — at first, with my own data (bad idea, but I got lucky).
+
+Ultimately, though, I didn't want to release a tool I hadn't thorougly tested, so I bought 4 cheap 128GB SSDs to specifically build DSM storage pools and test migrating them to UGREEN ugreenS with `syno-ugreen`. I also shucked a 2TB USB drive to get its HDD, allowing me to test more complex storage pool setups (`shr-sizes-3` in the table below).
+
+That being said:
+
+[[disclaimer]]
+[IMPORTANT]
+====
+*Disclaimer*: This software is provided "as is," without warranty of any kind, express or implied. Modifying storage pools, file systems, or system configurations carries inherent risks. The author(s) shall not be held liable for any data loss, corruption, hardware damage, or system instability resulting from the use or misuse of this tool. *Always back up your data before proceeding*. Use entirely at your own risk.
+====
+
+And another disclaimer:
+
+[NOTE]
+====
+Because this program was developed with significant help from AI, it certainly contains AI'isms that will trigger some people.
+
+I spent a decent amount of time reading the codebase, refactoring long-winded comments, taking out non-sense, etc.
+
+However, it is now almost midnight on Sunday Nov. 29th, and my goal was to get this out before Monday Nov. 30th. So I'm releasing this as-is.
+
+I will go eventually go back and keep cleaning up AI'ism where needed.
+====
+
+== Supported conversions
+
+The table below shows which conversions I tested. 
+
+They were tested on Synology `DS918+` running `DSM 7.4.1-90080 Update 2` and UGREEN `DXP4800 Pro` running `ugreenS 1.21.1.0016`.
+
+[cols="2,2,1,3,3,3",options="header,footer"]
 |===
-| DSM storage pool | md level | UGOS storage pool | Tested
+| Case | DSM pool | Disks | Volumes | md array(s) DSM builds | ugreenS pool after conversion
 
-| Basic (1 disk)
-| `raid1`
+| `basic-1`
+| Basic
+| 1
+| btrfs + ext4 (LVM)
+| `raid1`, 1 member
 | RAID 1 (1 disk)
-| Yes
 
+| `jbod-1`
 | JBOD
-| `linear`
-| JBOD
-| Yes
+| 1
+| btrfs + ext4 (LVM)
+| `linear`, 1 member
+| JBOD (1 disk)
 
+| `raid0-2`
 | RAID 0
+| 2
+| btrfs + ext4 (LVM)
 | `raid0`
 | RAID 0
-| Not yet
 
-| RAID 1
-| `raid1`
-| RAID 1
-| Not yet
-
+| `raid5-3`
 | RAID 5
+| 3
+| btrfs + ext4 (LVM)
 | `raid5`
 | RAID 5
-| Yes, as SHR
 
+| `raid6-4`
 | RAID 6
+| 4
+| btrfs + ext4 (LVM)
 | `raid6`
 | RAID 6
-| Yes, 4 disks
 
+| `raid10-4`
 | RAID 10
+| 4
+| btrfs + ext4 (LVM)
 | `raid10`
 | RAID 10
-| Yes, without LVM
 
-| SHR made of one array (2 disks: `raid1`, 3 or more: `raid5`)
-| `raid1` or `raid5`
-| RAID 1 or RAID 5
-| Yes, 4 disks
+| `shr-1`
+| SHR
+| 1
+| btrfs + ext4 (LVM)
+| `raid1`, 1 member, on SHR's partitions
+| RAID 1 (1 disk)
 
-| SHR made of several arrays (disks of different sizes, or replaced with bigger ones)
-| `raid1` or `raid5`
-| RAID 1 or RAID 5, the size of the first array
-| Yes, 4 disks, after `consolidate`
+| `shr-sizes-3`
+| SHR
+| 3 (1 smaller)
+| btrfs + ext4 (LVM), volume_1 across both arrays
+| `raid5` on 3 + `raid1` on the 2 bigger
+| RAID 5 on 3 disks, after `consolidate`
 
-| SHR-2 (4 or more disks)
-| `raid6`
-| RAID 6
-| Not yet
+| `basic-1-nolvm-btrfs`
+| Basic, single volume
+| 1
+| btrfs, directly on the array
+| `raid1`, 1 member
+| RAID 1 (1 disk)
+
+| `basic-1-nolvm-ext4`
+| Basic, single volume
+| 1
+| ext4, directly on the array
+| `raid1`, 1 member
+| RAID 1 (1 disk)
 |===
+[.legend]
+Case:: The internal name used by a secondary tool (`build-dsm-array`) I built to automate the creation of DSM pools.
+DSM pool:: The type of storage pool you can choose from in the DSM UI.
+Disks:: The number of disks involved in the storage pool.
+Volumes:: The type of volumes that were created in the storage pool.
+md array(s) DSM builds:: What DSM actually built (using `mdadm`).
+ugreenS pool after conversion:: The corresponding type of storage pool in ugreenS.
 
-A UGOS pool has a single array. For an SHR or SHR-2 pool made of several arrays, `consolidate`
-first moves everything onto the array that covers all the disks; see <<several-arrays>>.
+For each one of these test cases:
+
+* I built the storage pool on the Synology.
+* Physically moved the drives from the Synology to the UGREEN.
+* Ran `syno-ugreen [...]`.
+* Verified the integrity of the data.
+* Ran `syno-ugreen rollback` (which rollbacks any modification done by the tool).
+* Physically moved the drives back to the Synology.
+* Remounted the drives.
+* Verified the integrity of the data.
 
 == How to use
 
-=== Short TL;DR
+Here's the process, broadly speaking:
 
-. Physically move your HDDs from the Synology NAS to the UGREEN NAS
-. Copy the `syno-ugreen` binary to the UGOS
+. *BACKUP YOUR DATA*. 
++
+Yes, I hear you, you're here because you _don't want to waste time_ backing up your data. I did my best to make sure this won't erase your data, but, *re-read the <<disclaimer,disclaimer>>*. You've been warned.
++
+. Shutdown your Synology NAS
+. Shutdown your UGREEN NAS
+. Remove the drives from the Synology and *label them with a number* footnote:[While you don't necessarily need to plug drives in the same order, why take the chance? Numbering is also useful when, like me, you have a RAID 10 setup, and want to test `syno-ugreen` on _one_ set of the RAID 0 making up the RAID 10.] (painter's tape is great for that).
+. Insert the drives into into the UGREEN
+. Copy `syno-ugreen` to the UGREEN
 . Run, in order
-.. `syno-ugreen inspect` (read-only report: members, names, UGOS pools, planned names)
+.. `syno-ugreen inspect`
+.. (in very rare cases: `syno-ugreen consolidate`)
 .. `syno-ugreen preflight`
 .. `syno-ugreen phase1`
 .. `syno-ugreen phase2`
 .. `syno-ugreen phase3`
 .. `syno-ugreen phase4`
 
-  inspect     read-only report: members, names, UGOS pools, planned names
-  preflight   assemble read-write, plan names, record a file sample manifest
-  phase1      shrink btrfs by --shrink, save the first 4 MiB
-  phase2      stop storage_serv, insert the LVM layer in place
-  phase3      rename md to the local UGREEN-DATA name, partition names, grow + label, ugacl on
-  phase4      insert pool/volume rows, start storage_serv, wait for UGOS to mount, quota on
-  status      print recorded state
-  rollback    undo: restore the DB and/or remove the LVM layer
+`syno-ugreen` works in phases. I did this to make it easier to rollback if any unexpected error occurs.
 
+=== `inspect`
 
-In other words, with this tool you can physically move your drives from your Synology NAS to your UGREEN NAS and convert your Synology pool to a UGOS pool
+The `inspect` phase will output information about the Synology storage pools detected, and what command to run next to start the conversion.
+
+=== `consolidate`
 
-This tool was written with the substantial help of AI.
+The `consolidate` phase is only needed if your storage pool is an SHR with disks of different sizes. `syno-ugreen` will let you know if you need to run it.
+
+=== `phase` `n`
 
-== Tested on
+"Phases" are what 
+
+Each `phase1`, `phase2`, `phase3` and `phase4` must be run one after the other. Each phase indicates which one must be called next.
+
+=== `rollback`
+
+At any point in time, you can run the `rollback` command and your disks will be restored to the state they were in originally.
+
+== Command line help
+
+```
+syno-ugreen: convert a Synology (DSM) storage pool into a UGREEN (UGOS) pool, in place
 
-* *Source:* Synology DS918+, DSM `7.4.1-90080 Update 2`:
-** 4-disk RAID10 with btrfs _without LVM_ (see note below)
-** SHR on 4 × 128 GB SATA SSDs (RAID5, MBR partition tables) with four volumes: two btrfs, two
-   ext4, and DSM's `syno_vg_reserved_area`
-** JBOD on the same 4 SSDs (md `linear`) with the same four volumes
-* *Target:* UGREEN DXP4800 Pro, UGOS system version `1.21.1.0016`
-
-It was also tested on a 2-disk test array on the DXP4800 Pro's M.2 NVMe drives.
-
-In the SHR test, all 17,182 test files on each volume matched after the conversion, shared
-folders worked on both btrfs and ext4 volumes, and the pool came back after a reboot.
-
-In the JBOD test, all test files matched on the UGREEN after phase4, and again on the Synology
-after `rollback`: DSM mounted all four volumes as before.
-
-`consolidate` was tested on an SHR pool made of two arrays: three 128 GB SSDs and an HDD made to
-look smaller, so that DSM built a RAID5 on all four disks and a second RAID5 on the three SSDs.
-A 270 GB btrfs volume spanned both arrays and a 20 GB ext4 volume was on the second one.
-`consolidate` shrank the btrfs volume by 35 GB and moved the ext4 volume onto the first array.
-UGOS then took the pool over and mounted both volumes. After `rollback`, DSM mounted both
-volumes again, with the second array back in the volume group.
-
-IMPORTANT: The Synology NAS used in my testing was originally setup using DSM 6.x, with the "Better performance" (single volume) option _without LVM_. It was later upgraded to DSM 7, but the pool wasn't changed.
-
-== Before you start
-
-You need:
-
-* a backup of your data
-* all the array's disks in the NAS's internal bays or M.2 slots (not USB)
-* root access
-
-Two layouts work, with btrfs or ext4:
-
-* *The filesystem directly on the md array* (a DSM "RAID" pool with one volume). Tested with
-  btrfs. Not tested yet with ext4: phase1 shrinks ext4 with `e2fsck -f` and `resize2fs` while
-  it is unmounted, which can take a long time on a large filesystem.
-* *LVM on the md array, with volumes in it* (a DSM pool with several volumes, or SHR on disks
-  of one size). Tested with btrfs and ext4 volumes in the same pool. Phase1 has nothing to do,
-  and phase2 renames the volume group and its volumes instead of moving data.
-
-Shut DSM down from its power menu before taking the disks out. Disks pulled from a running
-NAS have different event counts, and their ext4 volumes need journal recovery: preflight
-refuses both.
-
-For ext4, phase3 turns on the features UGOS gives its own ext4 volumes: `dir_index`, `ugacl`,
-`quota` and `project`. DSM indexes large directories but leaves `dir_index` off, and its indexes
-use different hash values from a standard kernel's. Phase3 turns `dir_index` on, runs a read-only
-`e2fsck`, and turns it off again if any index doesn't match. With `dir_index` off, the UGOS kernel
-ignores DSM's indexes and reads those directories in full: every file stays reachable, large
-folders are a little slower to search, and rollback leaves the indexes as DSM made them. The ext4
-must be clean and have 256-byte inodes.
-
-Don't use `--full-check` on a DSM btrfs volume: `btrfs check` reports DSM's own trees and items
-as errors.
-
-An SHR pool made of several arrays needs one extra step first, `consolidate`. See
-<<several-arrays>>.
-
-The tool stops if it finds thin or snapshot volumes, other filesystems, or a btrfs that spans
-several devices.
-
-Unmount everything on the array first. Synology encrypted shared folders stay encrypted,
-and UGOS cannot read them. Copy those out separately.
-
-== Usage
-
-Copy `syno-ugreen-linux-amd64` to the NAS. Run each step as root, one at a time, and read
-the output before you run the next one. Steps that change anything ask you to type `yes`.
-
-First, find the array UUID of the pool to convert:
-
-[source,sh]
-----
-./syno-ugreen-linux-amd64 inspect
-----
-
-Without `--array-uuid`, `inspect` lists the Synology pools whose disks are in the NAS: their
-disks, their arrays, and the line to paste for each. It leaves out DSM's own system partitions
-and pools UGOS already has, and warns about a pool with disks missing. With several pools,
-convert them one at a time; each becomes the next free UGOS pool.
-
-Then:
-
-[source,sh]
-----
-S="./syno-ugreen-linux-amd64 --array-uuid <array-uuid>"   # as inspect printed it
-
-$S inspect            # read-only report on that array
-$S preflight          # checks, plans the names, records a sample of files
-$S phase1             # makes btrfs 1 GiB smaller, saves the first 4 MiB
-$S phase2             # stops storage_serv, puts LVM under the filesystem
-$S phase3             # gives the array and partitions UGOS names, turns on ugacl
-$S phase4             # adds the pool to UGOS's database, starts storage_serv, turns on quota
-----
-
-After phase4, check the pool in the UGOS UI, create a folder on it, and reboot once.
-
-Other commands and options:
-
-* `status` shows how far a run got.
-* `rollback` undoes everything: it restores UGOS's database, removes the LVM the tool added
-  (or gives DSM's LVM its original names back), turns off the filesystem features phase3
-  turned on, and puts back the original array name, filesystem labels and partition names.
-  Last, it stops the array, so UGOS doesn't list it as an "External storage pool" and the
-  disks are ready to move.
-* `--full-check` runs `btrfs check` in phase2.
-* Flags can go before or after the command.
-
-Each run keeps its state, log, file sample and backups in `/root/syno-ugreen/<uuid>/`
-(change it with `--state-dir`).
-
-[[several-arrays]]
-=== SHR pools made of several arrays
-
-DSM builds an SHR pool from several arrays when the disks have different sizes, or were
-replaced with bigger ones: one array over all the disks, and one more for each extra layer of
-space on the bigger disks. LVM joins them into one volume group. A UGOS pool has a single
-array, so `consolidate` first moves everything onto the array that covers all the disks.
-
-`inspect` without `--array-uuid` lists such a pool's arrays and marks the one to pass: the one
-with a member on every disk. Pass its UUID, and run `consolidate` before `preflight`. If you forget,
-`preflight` lists the other arrays it finds on the same disks and asks before going on:
-
-[source,sh]
-----
-$S consolidate        # moves every volume onto this array, then takes the others out of the volume group
-$S preflight          # then on as usual
-----
-
-`consolidate`:
-
-. assembles the pool's other arrays, found on the same disks, and checks they are all in the
-  volume group
-. shrinks btrfs volumes if the data wouldn't fit on the first array. It keeps a tenth of each
-  volume's data, and at least 256 MiB, free. ext4 volumes aren't shrunk.
-. moves everything onto the first array with `pvmove`. This copies the data, so it can take
-  hours. If it is interrupted, run `consolidate` again: it resumes where it stopped.
-. takes the other arrays out of the volume group, and stops them
-
-Afterwards, the space on the other arrays isn't used. That's what a UGOS pool on the same disks
-would give you too: UGOS RAID uses the smallest disk's size on every disk.
-
-If the data doesn't fit on the first array even after shrinking, `consolidate` stops before
-changing anything.
-
-`rollback` puts the other arrays back into the volume group, as empty space, and grows the
-shrunk volumes back to their original sizes. The data stays on the first array.
-
-=== Going back to DSM
-
-Run `rollback` on the UGREEN _before_ you move the disks back to the Synology.
-
-Without it, DSM shows a healthy pool with no volumes, and the data looks gone. DSM assembles the
-array, but it doesn't recognise UGOS's names for the volume group and volumes, so it mounts
-nothing. Even with the names put back by hand, DSM's kernel refuses to mount a filesystem with
-UGOS's `ugacl` feature, and DSM's tools can't turn it off. The data is still there: DSM leaves the
-volumes alone.
-
-If this happens, don't create or repair anything in DSM's Storage Manager: creating a volume
-would overwrite the data. Shut DSM down, put the disks back in the UGREEN, run `rollback` there,
-then move the disks to the Synology.
-
-== How it works
-
-UGOS only takes over an array when three things are true:
-
-. UGOS's database (`/etc/nas_storage/storage_db.db`) has a row for the pool and a row for
-  its volume.
-. The array holds an LVM volume group named `+ug_<id>_<time>_poolN+` with one volume
-  named `volumeN`. The `<id>` is the end of the NAS's MAC address (`DDEEFF` for
-  `aa:bb:cc:dd:ee:ff`). Like UGOS, the tool takes the MAC of the first network interface
-  in kernel order, skipping loopback, Docker, VM and bridge interfaces.
-. The array's name is `UGREEN-DATA-<platform>-<last 6 characters of the NAS serial>`.
-  Every UGOS array on a NAS has this same name. The tool reads the serial from
-  `/tmp/factory/sn.txt` (or DMI). Neither name is copied from other pools; the tool only
-  warns if an existing pool uses a different one.
-
-A Synology volume has btrfs directly on the array, with no LVM. To add LVM without moving
-the data, the tool:
-
-. makes btrfs 1 GiB smaller, so the end of the array is free
-. saves the first 4 MiB of the array
-. writes LVM's header over those first 4 MiB
-. writes the saved 4 MiB into the free space at the end
-. creates the volume so it starts with that copy, then continues with the rest of the
-  array in order
-
-The volume then reads exactly like the original filesystem.
-
-The UGOS file manager needs two more things. Without them, creating a folder fails with
-"insufficient volume capacity or directory quota".
-
-* *ugacl:* a btrfs feature for UGREEN permissions. Phase3 turns it on. Only UGOS can
-  mount a btrfs that has it, so `rollback` turns it off again.
-* *btrfs quota:* phase4 turns it on. Afterwards, `btrfs quota status` reports
-  "incompatible quota version". That is normal on UGOS.
-
-== Simulation
-
-A simulation runs every step on a test array made from files, without touching UGOS or
-your disks:
-
-[source,sh]
-----
-./syno-ugreen-linux-amd64 --simulate-dir /root/simulate simulate
-----
-
-It builds a Synology-style array from four loop devices and runs preflight to phase4, then
-rollback. After each step it checks each filesystem and compares every file. Its database
-changes go into a copy, and it never stops or starts storage_serv. When it passes, it deletes
-everything it made. When it fails, it leaves everything for you to look at. Run
-`simulate-cleanup` afterwards.
-
-`--simulate-layout` picks what the test array holds:
-
-* `btrfs`: btrfs directly on the array
-* `ext4`: ext4 directly on the array
-* `lvm`: LVM on the array, with a btrfs volume, an ext4 volume and DSM's `syno_vg_reserved_area`
-* `shr`: the `lvm` layout over two arrays, like SHR on disks of different sizes. The btrfs volume
-  spans both arrays and the ext4 volume is on the second one, so `consolidate` has to shrink the
-  btrfs volume and move both.
-* `shr3`: the same over three arrays, like SHR on disks of three sizes. The third array is a RAID1
-  on two of the disks, and the btrfs volume spans all three.
-* `all` (the default): each of the above in turn
-
-The default folder is `/volume1/syno-ugreen-simulation`. Each layout needs about 5 GB.
-
-A simulation can't test the part where UGOS takes over the pool, because UGOS ignores loop
-devices. In its place, phase4 mounts each volume with the options UGOS uses and creates a
-shared folder on it the way UGOS's file manager does. Only a real disk can test UGOS itself.
-
-== Testing every DSM pool type
-
-`build-dsm-array` (in `../build-dsm-array`) tests syno-ugreen on every kind of Synology storage
-pool. It builds a test pool on spare disks in a Synology NAS, ejects them while DSM keeps
-running, and after the round trip through the UGREEN, checks the pool and its test data. See
-`../build-dsm-array/README.adoc`.
-
-`syno-ugreen verify <volume>...` checks build-dsm-array's test files on a volume against their
-checksum list, for example on `/volume7` after phase4, before `rollback`.
-
-== Build
-
-syno-ugreen and build-dsm-array are two programs in one Go module; the code they share is in
-`../internal`. From the repository's top folder:
-
-[source,sh]
-----
-go test ./...
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o syno-ugreen/syno-ugreen-linux-amd64 ./syno-ugreen
-----
+usage: syno-ugreen [--array-uuid UUID] <command> [flags]
+
+Find the Synology DSM pools:
+  inspect              list the Synology pools on disk and their UUID
+
+Convert, one step at a time:
+  inspect              report on that array; changes nothing
+  consolidate          only for SHR over disks of different sizes: move it onto one array
+  preflight            check the array and record a sample of files
+  phase1 ... phase4    convert it; phase4 hands the pool to UGOS
+  status               show which steps are done
+  rollback             undo every step done, back to the Synology pool
+
+(experts only) Testing syno-ugreen:
+  simulate             run every step on a fake array made of loop devices
+  simulate-cleanup     remove what a failed simulation left
+  verify VOLUME...     check build-dsm-array's test files on a volume
+
+Flags (Generic):
+  --array-uuid UUID            the array to convert (its UUID, from inspect); needed by every step
+  --full-check                 phase2: also run btrfs check (slow on large volumes)
+  --state-dir folder           folder for each run's state and backups; pass the same one to every step (default /root/syno-ugreen)
+
+Flags (Experts only):
+  --db file                    UGOS storage database file (default /etc/nas_storage/storage_db.db)
+  --md device                  md device to assemble the array as (default: the current one, or the first free /dev/mdN)
+  --md-name name               array name UGOS expects (default: from the NAS serial)
+  --mnt folder                 temporary mount folder (default /mnt/syno-ugreen)
+  --pool name                  UGOS pool name, e.g. pool2 (default: the next free one)
+  --sample number              number of files to checksum in preflight (default 300)
+  --shrink-mib MiB             MiB phase1 shrinks a btrfs without LVM by (at least 8) (default 1024)
+  --ugvolume-log file          log file phase4 watches (default /var/ugreen/log/storage_serv_ugvolume.slog)
+  --unit unit                  UGOS storage service unit (default: storage_serv)
+  --vg-id id                   id in UGOS's LVM names (default: from the first network card's MAC)
+  --yes                        don't ask before changing anything (dangerous)
+
+Flags (Testing):
+  --keep                       simulate: leave everything in place when it passes
+  --simulate-dir folder        simulate: work folder (default /volume1/syno-ugreen-simulation)
+  --simulate-disk-mib MiB      simulate: size of each loop disk in MiB (default 1200)
+  --simulate-layout layout     simulate: layout: btrfs, ext4, lvm, shr, shr3, or all (default all)
+  --simulation                 run a step in test mode: loop devices only, a copy of UGOS's database, storage_serv never stopped
+```
+
+`syno-ugreen` has many flags, but in general *you don't need any of them*.
+
+Simply running `syno-ugreen inspect`, reading and following the instructions is enough.
+
+== Example output
+
+To give you an idea of what to expect when using `syno-ugreen`, below is a (slightly anonymized) paste of a test conversion of one of the more involved scenarios (`shr-sizes-3`), an SHR storage pool, with 3 disks, but one smaller than the other 2.
+
+If you actually read it, you'll even notice I lost my SSH session in the middle of the `consolidate` step. That didn't cause any issues.
+
+```ansi
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m ./syno-ugreen-linux-amd64 inspect
+\e[1;34m==> Pool from "dsm-nas": SHR (2 arrays) on 3 disks\e[0m
+    disk   /dev/sda         128 GB  serial SSDSERIAL0001
+    disk   /dev/sdb         128 GB  serial SSDSERIAL0002
+    disk   /dev/sdc         108 GB  serial SSDSERIAL0003
+    array  11111111:22222222:33333333:44444444  raid5  3/3 members (sda5 sdb5 sdc5)  <- pass this one
+    array  55555555:66666666:77777777:88888888  raid1  2/2 members (sda6 sdb6)
+    to convert it:
+      S="./syno-ugreen-linux-amd64 --array-uuid 11111111:22222222:33333333:44444444"
+      $S consolidate   # first: SHR over several arrays
+      $S inspect
+
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m S="./syno-ugreen-linux-amd64 --array-uuid 11111111:22222222:33333333:44444444"
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S inspect
+\e[1;34m==> Array 11111111:22222222:33333333:44444444\e[0m
+    /dev/sda5    name=dsm-nas:2                        level=raid5   devices=3  events=7
+    /dev/sdb5    name=dsm-nas:2                        level=raid5   devices=3  events=7
+    /dev/sdc5    name=dsm-nas:2                        level=raid5   devices=3  events=7
+    not assembled
+
+\e[1;34m==> UGOS\e[0m
+    pool pool2  md_name=UGREEN-DATA-x86_64-123456 vg=ug_A1B2C3_1795489559_pool2 md_uuid=aaaaaaaa:bbbbbbbb:cccccccc:dddddddd
+    pool pool3  md_name=UGREEN-DATA-x86_64-123456 vg=ug_A1B2C3_1795850959_pool3 md_uuid=eeeeeeee:ffffffff:12121212:34343434
+\e[1;32m    OK: local md name: UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
+    OK: VG id: A1B2C3 (MAC address of eth1, the first network interface)\e[0m
+    next free: pool7 / volume7 at /volume7
+
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S preflight
+\e[1;34m==> Finding members of 11111111:22222222:33333333:44444444\e[0m
+\e[1;32m    OK: 3 members [/dev/sda5 /dev/sdb5 /dev/sdc5], level raid5, events 7\e[0m
+
+\e[1;33mThese disks also hold other array(s):
+\e[1;33m  - 55555555:66666666:77777777:88888888 (name dsm-nas:3, raid1)
+\e[1;33mIf they are part of the same DSM pool (SHR on disks of different sizes), answer no and run consolidate first.
+\e[1;33mContinue with preflight anyway?\e[0m
+\e[1;33m    Type yes to continue: yes
+
+\e[1;34m==> UGOS side\e[0m
+\e[1;32m    OK: md name UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
+    OK: VG id A1B2C3 (MAC address of eth1, the first network interface)
+    OK: unit storage_serv.service, md name UGREEN-DATA-x86_64-123456, VG ug_A1B2C3_1796011878_pool7, pool7/volume7 at /volume7\e[0m
+
+\e[1;34m==> Assembling read-write\e[0m
+
+\e[1;33mAssemble [/dev/sda5 /dev/sdb5 /dev/sdc5] as /dev/md2 READ-WRITE?\e[0m
+\e[1;33m    Type yes to continue: yes
+    $ mdadm --assemble /dev/md2 /dev/sda5 /dev/sdb5 /dev/sdc5
+      mdadm: /dev/md2 has been started with 3 drives.
+    role 0  /dev/sda5  disk sda      serial SSDSERIAL0001
+    role 1  /dev/sdb5  disk sdb      serial SSDSERIAL0002   -> disk_id 8, dev_ext "5"
+    role 2  /dev/sdc5  disk sdc      serial SSDSERIAL0003
+
+\e[1;34m==> LVM on /dev/md2\e[0m
+
+\e[1;31mSTOPPED: volume group vg3 spans 2 arrays (e.g. SHR with disks of different sizes) - a UGOS pool is one array: run consolidate first, with --array-uuid of the array on all disks\e[0m
+State: /root/syno-ugreen/11111111222222223333333344444444/state.json. Undo with: syno-ugreen --array-uuid 11111111:22222222:33333333:44444444 rollback
+
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S consolidate
+\e[1;34m==> Finding members of 11111111:22222222:33333333:44444444\e[0m
+\e[1;32m    OK: 3 members [/dev/sda5 /dev/sdb5 /dev/sdc5], level raid5, events 9\e[0m
+
+\e[1;34m==> Assembling read-write\e[0m
+\e[1;32m    OK: already assembled read-write as /dev/md2 (clean) - reusing\e[0m
+
+\e[1;34m==> Other arrays of volume group vg3\e[0m
+    $ mdadm --assemble --readonly /dev/md3 /dev/sda6 /dev/sdb6
+      mdadm: /dev/md3 has been started with 2 drives.
+    $ mdadm --readwrite /dev/md3
+\e[1;32m    OK: /dev/md3 (array 55555555:66666666:77777777:88888888, [/dev/sda6 /dev/sdb6]) is part of volume group vg3\e[0m
+    $ vgchange --devices=/dev/md2,/dev/md3 -ay vg3
+      WARNING: PV /dev/md2 in VG vg3 is using an old PV header, modify the VG to update.
+      WARNING: PV /dev/md3 in VG vg3 is using an old PV header, modify the VG to update.
+      3 logical volume(s) in volume group "vg3" now active
+
+\e[1;34m==> Space on /dev/md2\e[0m
+    /dev/md2    46656 extents,  46656 used
+    /dev/md3     4576 extents,   3011 used
+    to move: 3011 extents (12044 MiB), free on /dev/md2: 0 extents (0 MiB)
+
+\e[1;34m==> Planning: 3011 more extents (12044 MiB) must be freed by shrinking btrfs volumes\e[0m
+    $ mount -o ro,subvolid=5 /dev/vg3/volume_1 /mnt/syno-ugreen
+    $ umount /mnt/syno-ugreen
+    volume_1: 190464 MiB, uses 5197 MiB - shrink by 12044 MiB
+
+\e[1;33mConsolidate will:
+\e[1;33m  - shrink btrfs volume volume_1 from 190464 to 178420 MiB (it uses 5197 MiB)
+\e[1;33m  - move everything on /dev/md3 (array 55555555:66666666:77777777:88888888) onto /dev/md2 with pvmove, then take /dev/md3 out of volume group vg3 and stop it
+\e[1;33m  - the space on the other arrays is not used by UGOS afterwards; rollback puts them back into the volume group, but the data stays on /dev/md2\e[0m
+\e[1;33m    Type yes to continue: yes
+
+\e[1;34m==> Shrinking volume_1 to 178420 MiB\e[0m
+    $ mount -o rw,subvolid=5 /dev/vg3/volume_1 /mnt/syno-ugreen
+    $ btrfs filesystem resize 1:187086929920 /mnt/syno-ugreen
+      Resize device id 1 (/dev/mapper/vg3-volume_1) from 186.00GiB to 174.24GiB
+    $ umount /mnt/syno-ugreen
+    $ lvreduce --devices=/dev/md2,/dev/md3 -y -l 44605 vg3/volume_1
+      WARNING: PV /dev/md2 in VG vg3 is using an old PV header, modify the VG to update.
+      WARNING: PV /dev/md3 in VG vg3 is using an old PV header, modify the VG to update.
+      WARNING: Reducing active logical volume to <174.24 GiB.
+      THIS MAY DESTROY YOUR DATA (filesystem etc.)
+      Size of logical volume vg3/volume_1 changed from 186.00 GiB (47616 extents) to <174.24 GiB (44605 extents).
+      WARNING: updating PV header on /dev/md2 for VG vg3.
+      WARNING: updating PV header on /dev/md3 for VG vg3.
+      Logical volume vg3/volume_1 successfully resized.
+\e[1;32m    OK: volume_1 is 178420 MiB\e[0m
+
+\e[1;34m==> Moving /dev/md3 onto /dev/md2 (this copies the data and can take hours; if it is interrupted, run consolidate again to resume)\e[0m
+    $ pvmove --devices=/dev/md2,/dev/md3 -i 15 /dev/md3 /dev/md2
+      /dev/md3: Moved: 0.00%
+      /dev/md3: Moved: 10.06%
+      /dev/md3: Moved: 13.57%
+      /dev/md3: Moved: 17.82%
+      /dev/md3: Moved: 25.44%
+      /dev/md3: Moved: 30.47%
+      /dev/md3: Moved: 32.76%
+Read from remote host 192.168.1.20: Connection reset by peer
+
+
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m S="./syno-ugreen-linux-amd64 --array-uuid 11111111:22222222:33333333:44444444"
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S inspect
+\e[1;34m==> Array 11111111:22222222:33333333:44444444\e[0m
+    /dev/sda5    name=dsm-nas:2                        level=raid5   devices=3  events=33
+    /dev/sdb5    name=dsm-nas:2                        level=raid5   devices=3  events=33
+    /dev/sdc5    name=dsm-nas:2                        level=raid5   devices=3  events=33
+    assembled as /dev/md2 (array_state clean), contains LVM2_member
+
+\e[1;34m==> UGOS\e[0m
+    pool pool2  md_name=UGREEN-DATA-x86_64-123456 vg=ug_A1B2C3_1795489559_pool2 md_uuid=aaaaaaaa:bbbbbbbb:cccccccc:dddddddd
+    pool pool3  md_name=UGREEN-DATA-x86_64-123456 vg=ug_A1B2C3_1795850959_pool3 md_uuid=eeeeeeee:ffffffff:12121212:34343434
+\e[1;32m    OK: local md name: UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
+    OK: VG id: A1B2C3 (MAC address of eth1, the first network interface)\e[0m
+    next free: pool7 / volume7 at /volume7
+    state: last completed step "consolidate" (/root/syno-ugreen/11111111222222223333333344444444)
+
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S preflight
+\e[1;34m==> Finding members of 11111111:22222222:33333333:44444444\e[0m
+\e[1;32m    OK: 3 members [/dev/sda5 /dev/sdb5 /dev/sdc5], level raid5, events 33\e[0m
+
+\e[1;34m==> UGOS side\e[0m
+\e[1;32m    OK: md name UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
+    OK: VG id A1B2C3 (MAC address of eth1, the first network interface)
+    OK: unit storage_serv.service, md name UGREEN-DATA-x86_64-123456, VG ug_A1B2C3_1796013191_pool7, pool7/volume7 at /volume7\e[0m
+
+\e[1;34m==> Assembling read-write\e[0m
+\e[1;32m    OK: already assembled read-write as /dev/md2 (clean) - reusing\e[0m
+    role 0  /dev/sda5  disk sda      serial SSDSERIAL0001
+    role 1  /dev/sdb5  disk sdb      serial SSDSERIAL0002   -> disk_id 8, dev_ext "5"
+    role 2  /dev/sdc5  disk sdc      serial SSDSERIAL0003
+
+\e[1;34m==> LVM on /dev/md2\e[0m
+    $ vgchange --devices=/dev/md2 -ay vg3
+      3 logical volume(s) in volume group "vg3" now active
+    vg3/syno_vg_reserved_area: no filesystem - left as it is
+    vg3/volume_1: btrfs, label "2026.11.30-04:02:47\\ v90080" -> volume7 at /volume7
+    vg3/volume_2: ext4, label "1.44.1-90080" -> volume8 at /volume8
+\e[1;32m    OK: volume group vg3 -> ug_A1B2C3_1796013191_pool7, 2 volume(s)\e[0m
+    original names (rollback restores them): md "dsm-nas:2", partition names ["" "" ""], and the volume names and labels above
+
+\e[1;34m==> Recording manifest of volume_1 (300 random files + subvolume/data summary)\e[0m
+    $ mount -o ro,subvolid=5 /dev/vg3/volume_1 /mnt/syno-ugreen
+    hashed 29/262 files
+    $ umount /mnt/syno-ugreen
+\e[1;32m    OK: volume_1: 262 files sampled, 2 summary lines\e[0m
+
+\e[1;34m==> Recording manifest of volume_2 (300 random files + subvolume/data summary)\e[0m
+    $ mount -o ro /dev/vg3/volume_2 /mnt/syno-ugreen
+    hashed 45/283 files
+    hashed 46/283 files
+    hashed 50/283 files
+    hashed 63/283 files
+    $ umount /mnt/syno-ugreen
+\e[1;32m    OK: volume_2: 283 files sampled, 0 summary lines\e[0m
+
+\e[1;34m==> Preflight done. Next: phase1\e[0m
+
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S phase1
+\e[1;34m==> Phase 1: nothing to do - the array already holds LVM\e[0m
+
+\e[1;34m==> Phase 1 done. Next: phase2\e[0m
+
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S phase2
+\e[1;34m==> Phase 2: rename the volume group and its volumes to UGOS's names\e[0m
+    volume group vg3 -> ug_A1B2C3_1796013191_pool7 (tag ug_A1B2C3_1796013191_pool7)
+    volume volume_1 -> volume7 (tag /volume7)
+    volume volume_2 -> volume8 (tag /volume8)
+
+\e[1;33mStop storage_serv.service and rename the volume group and volumes as above? (rollback renames them back)\e[0m
+\e[1;33m    Type yes to continue: yes
+    $ systemctl stop storage_serv.service
+    $ vgchange --devices=/dev/md2 -an vg3
+      0 logical volume(s) in volume group "vg3" now active
+    $ vgrename --devices=/dev/md2 vg3 ug_A1B2C3_1796013191_pool7
+      Volume group "vg3" successfully renamed to "ug_A1B2C3_1796013191_pool7"
+    $ vgchange --devices=/dev/md2 --addtag ug_A1B2C3_1796013191_pool7 ug_A1B2C3_1796013191_pool7
+      Volume group "ug_A1B2C3_1796013191_pool7" successfully changed
+    $ lvrename --devices=/dev/md2 ug_A1B2C3_1796013191_pool7 volume_1 volume7
+      Renamed "volume_1" to "volume7" in volume group "ug_A1B2C3_1796013191_pool7"
+    $ lvchange --devices=/dev/md2 --addtag /volume7 ug_A1B2C3_1796013191_pool7/volume7
+      Logical volume ug_A1B2C3_1796013191_pool7/volume7 changed.
+    $ lvrename --devices=/dev/md2 ug_A1B2C3_1796013191_pool7 volume_2 volume8
+      Renamed "volume_2" to "volume8" in volume group "ug_A1B2C3_1796013191_pool7"
+    $ lvchange --devices=/dev/md2 --addtag /volume8 ug_A1B2C3_1796013191_pool7/volume8
+      Logical volume ug_A1B2C3_1796013191_pool7/volume8 changed.
+    $ vgchange --devices=/dev/md2 -ay ug_A1B2C3_1796013191_pool7
+      3 logical volume(s) in volume group "ug_A1B2C3_1796013191_pool7" now active
+    $ mount -o ro,subvolid=5 /dev/ug_A1B2C3_1796013191_pool7/volume7 /mnt/syno-ugreen
+    checked 26/262 sampled files
+\e[1;32m    OK: 262 sampled files identical; 1 subvolumes and data bytes used unchanged (after rename)\e[0m
+    $ umount /mnt/syno-ugreen
+    $ mount -o ro /dev/ug_A1B2C3_1796013191_pool7/volume8 /mnt/syno-ugreen
+    checked 45/283 sampled files
+    checked 46/283 sampled files
+    checked 49/283 sampled files
+    checked 61/283 sampled files
+\e[1;32m    OK: 283 sampled files identical (after rename)\e[0m
+    $ umount /mnt/syno-ugreen
+
+\e[1;34m==> Phase 2 done (storage_serv.service stays STOPPED until phase4). Next: phase3\e[0m
+
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S phase3
+\e[1;34m==> Phase 3: rename md to UGREEN-DATA-x86_64-123456, name partitions, label each volume pool7, enable ugacl\e[0m
+
+\e[1;33mReassemble /dev/md2 as UGREEN-DATA-x86_64-123456, set partition names to 'primary', label each volume pool7 and turn on UGOS's filesystem features (ugacl; for ext4 also dir_index, quota and project; rollback turns them off)?\e[0m
+\e[1;33m    Type yes to continue: yes
+    $ vgchange --devices=/dev/md2 -an ug_A1B2C3_1796013191_pool7
+      0 logical volume(s) in volume group "ug_A1B2C3_1796013191_pool7" now active
+    $ mdadm --stop /dev/md2
+      mdadm: stopped /dev/md2
+    $ mdadm --assemble /dev/md2 --update=name --name=UGREEN-DATA-x86_64-123456 /dev/sda5 /dev/sdb5 /dev/sdc5
+      mdadm: /dev/md2 has been started with 3 drives.
+\e[1;32m    OK: all 3 members named UGREEN-DATA-x86_64-123456\e[0m
+    /dev/sda5: "dos" partition table, which has no partition names - skipped
+    /dev/sdb5: "dos" partition table, which has no partition names - skipped
+    /dev/sdc5: "dos" partition table, which has no partition names - skipped
+    $ udevadm settle
+    $ vgchange --devices=/dev/md2 -ay ug_A1B2C3_1796013191_pool7
+      3 logical volume(s) in volume group "ug_A1B2C3_1796013191_pool7" now active
+    $ btrfs filesystem label /dev/ug_A1B2C3_1796013191_pool7/volume7 pool7
+    $ btrfstune --ugacl 1 /dev/ug_A1B2C3_1796013191_pool7/volume7
+\e[1;32m    OK: volume7: label pool7, UGOS features on (ugacl turned on now)\e[0m
+    $ e2label /dev/ug_A1B2C3_1796013191_pool7/volume8 pool7
+    $ tune2fs -O dir_index /dev/ug_A1B2C3_1796013191_pool7/volume8
+      tune2fs 1.47.0 (5-Feb-2023)
+    $ tune2fs -O '^dir_index' /dev/ug_A1B2C3_1796013191_pool7/volume8
+      tune2fs 1.47.0 (5-Feb-2023)
+\e[1;33m    WARN: /dev/ug_A1B2C3_1796013191_pool7/volume8: its directory indexes don't match a UGOS kernel's (Problem in HTREE directory inode 393245: block #1 has bad max hash) - dir_index left off; the kernel then ignores them and reads those directories in full\e[0m
+    $ tune2fs -O ugacl /dev/ug_A1B2C3_1796013191_pool7/volume8
+      tune2fs 1.47.0 (5-Feb-2023)
+    $ tune2fs -O quota,project -Q usrquota,grpquota,prjquota /dev/ug_A1B2C3_1796013191_pool7/volume8
+      tune2fs 1.47.0 (5-Feb-2023)
+\e[1;32m    OK: volume8: label pool7, UGOS features on (ugacl, quota, project turned on now)\e[0m
+    $ mount -o ro,subvolid=5 /dev/ug_A1B2C3_1796013191_pool7/volume7 /mnt/syno-ugreen
+    checked 26/262 sampled files
+\e[1;32m    OK: 262 sampled files identical; 1 subvolumes and data bytes used unchanged (after rename/label)\e[0m
+    $ umount /mnt/syno-ugreen
+    $ mount -o ro /dev/ug_A1B2C3_1796013191_pool7/volume8 /mnt/syno-ugreen
+    checked 45/283 sampled files
+    checked 46/283 sampled files
+    checked 50/283 sampled files
+    checked 61/283 sampled files
+\e[1;32m    OK: 283 sampled files identical (after rename/label)\e[0m
+    $ umount /mnt/syno-ugreen
+
+\e[1;34m==> Phase 3 done. Next: phase4\e[0m
+
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S phase4
+\e[1;34m==> Phase 4: register pool7 in UGOS and let it assemble + mount\e[0m
+    pool:   name=pool7 md_uuid=11111111:22222222:33333333:44444444 md_name=UGREEN-DATA-x86_64-123456 level=raid5 array_size=195693641728 raid_devices=3 array_version=1.2
+            members=[{"disk_id":7,"dev_ext":"5"},{"disk_id":8,"dev_ext":"5"},{"disk_id":11,"dev_ext":"5"}]
+            vg_name=ug_A1B2C3_1796013191_pool7 vg_tags=ug_A1B2C3_1796013191_pool7 vg_uuid=AAAAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAAA7 vg_size=195689447424
+    volume: name=volume7 lv_name=volume7 lv_uuid=BBBBBB-BBBB-BBBB-BBBB-BBBB-BBBB-BBBBB7 lv_host=DXP4800PRO-NAS
+            lv_tags=/volume7 mnt_point=/volume7 lv_size=187086929920
+            extra={"filesystem":"btrfs","fsuuid":"77777777-7777-7777-7777-777777777777","setting":{"capacity_notify":{"percent":10}}}
+    volume: name=volume8 lv_name=volume8 lv_uuid=BBBBBB-BBBB-BBBB-BBBB-BBBB-BBBB-BBBBB8 lv_host=DXP4800PRO-NAS
+            lv_tags=/volume8 mnt_point=/volume8 lv_size=8589934592
+            extra={"filesystem":"ext4","fsuuid":"88888888-8888-8888-8888-888888888888","setting":{"capacity_notify":{"percent":10}}}
+    existing pool2 for comparison:
+                  id = 2
+                name = pool2
+             md_uuid = aaaaaaaa:bbbbbbbb:cccccccc:dddddddd
+             md_name = UGREEN-DATA-x86_64-123456
+               level = raid10
+          array_size = 7991698522112
+        raid_devices = 4
+       array_version = 1.2
+             members = [{"disk_id":5,"dev_ext":"3"},{"disk_id":4,"dev_ext":"3"},{"disk_id":6,"dev_ext":"3"},{"disk_id":3,"dev_ext":"3"}]
+             vg_name = ug_A1B2C3_1795489559_pool2
+             vg_size = 7991692623872
+             vg_tags = ug_A1B2C3_1795489559_pool2
+             vg_uuid = AAAAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAAA2
+               extra = {}
+
+                  id = 2
+                name = volume2
+             vg_name = ug_A1B2C3_1795489559_pool2
+             lv_name = volume2
+             lv_uuid = BBBBBB-BBBB-BBBB-BBBB-BBBB-BBBB-BBBBB2
+             lv_host = DXP4800PRO-NAS
+             lv_tags = /volume2
+             lv_size = 7991692623872
+             pool_id = 2
+           mnt_point = /volume2
+               extra = {"filesystem":"btrfs","fsuuid":"22222222-2222-2222-2222-222222222222","setting":{"capacity_notify":{"percent":10}},"is_home":true}
+
+
+\e[1;33mBack up /etc/nas_storage/storage_db.db, insert these rows, then start storage_serv.service?\e[0m
+\e[1;33m    Type yes to continue: yes
+\e[1;32m    OK: database backed up to /root/syno-ugreen/11111111222222223333333344444444/storage_db.db.20261129-205353
+\e[1;32m    OK: rows inserted\e[0m
+    $ vgchange --devices=/dev/md2 -an ug_A1B2C3_1796013191_pool7
+      0 logical volume(s) in volume group "ug_A1B2C3_1796013191_pool7" now active
+    $ mdadm --stop /dev/md2
+      mdadm: stopped /dev/md2
+    $ systemctl start storage_serv.service
+
+\e[1;34m==> Waiting for ugvolume to assemble and mount pool7\e[0m
+      storage_serv_ugvolume[447922]: ERROR 2026-11-29 20:53:55.523402 storage_serv/job/ugvolume/private.go:245 raiddevice.RaidAssemble(raid:/dev/md1,disks:[]) error: empty disk list#012storage_serv/internal/raiddevice/mdadm.Ra...
+      storage_serv_ugvolume[447922]: ERROR 2026-11-29 20:53:55.523489 storage_serv/job/ugvolume/private.go:245 raiddevice.RaidAssemble(raid:/dev/md1,disks:[]) error: empty disk list#012storage_serv/internal/raiddevice/mdadm.Ra...
+      storage_serv_ugvolume[447922]: INFO 2026-11-29 20:53:55.523499 storage_serv/job/ugvolume/private.go:216 start process pool[6]pool7 level raid5 rDevices 3 with 2 volumes
+      storage_serv_ugvolume[447922]: INFO 2026-11-29 20:53:55.681884 storage_serv/job/ugvolume/private.go:251 pool[pool7] /dev/md1 assemble by 3 disks
+      storage_serv_ugvolume[447922]: INFO 2026-11-29 20:53:56.043547 storage_serv/job/ugvolume/private.go:410 pool[pool7] volume[volume7] mntPath /volume7 has mounted at /volume7
+      storage_serv_ugvolume[447922]: INFO 2026-11-29 20:53:56.138063 storage_serv/job/ugvolume/private.go:410 pool[pool7] volume[volume8] mntPath /volume8 has mounted at /volume8
+\e[1;32m    OK: UGOS assembled pool7 and mounted volume7 at /volume7
+\e[1;32m    OK: UGOS assembled pool7 and mounted volume8 at /volume8\e[0m
+
+\e[1;34m==> Enabling btrfs quota on /volume7 (UGOS's file manager needs it for shared folders)\e[0m
+    $ btrfs quota enable /volume7
+    $ btrfs qgroup clear-stale /volume7
+
+\e[1;34m==> Done. Check UGOS > Storage, then reboot once to confirm. Recommended: btrfs scrub start -r /volume7\e[0m
+```
+
+After the test conversion, I always verify the data isn't corrupted:
+
+```ansi
+\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m ./make-test-data-linux-amd64 verify /volume7 /volume8
+==> /volume
+      356/5113 MiB      8/17182 files  186.5 MB/s  testdata/large/64m-1.bin
+      636/5113 MiB      8/17182 files  166.6 MB/s  testdata/large/64m-1.bin
+      940/5113 MiB     10/17182 files  164.2 MB/s  testdata/large/64m-11.bin
+     1244/5113 MiB     11/17182 files  163.0 MB/s  testdata/large/64m-12.bin
+     1598/5113 MiB     13/17182 files  167.5 MB/s  testdata/large/64m-14.bin
+     1924/5113 MiB     15/17182 files  168.1 MB/s  testdata/large/64m-2.bin
+     2279/5113 MiB     18/17182 files  170.7 MB/s  testdata/large/64m-5.bin
+     2606/5113 MiB     26/17182 files  170.8 MB/s  testdata/medium/m-100.bin
+     3003/5113 MiB     46/17182 files  175.0 MB/s  testdata/medium/m-119.bin
+     3388/5113 MiB    130/17182 files  177.7 MB/s  testdata/medium/m-195.bin
+     3806/5113 MiB    162/17182 files  181.4 MB/s  testdata/medium/m-223.bin
+     4171/5113 MiB    326/17182 files  182.2 MB/s  testdata/medium/m-371.bin
+     4521/5113 MiB    466/17182 files  182.3 MB/s  testdata/medium/m-498.bin
+     4856/5113 MiB    800/17182 files  181.9 MB/s  testdata/small/d0/s-10496.dat
+     4871/5113 MiB   1715/17182 files  170.3 MB/s  testdata/small/d11/s-4299.dat
+     4891/5113 MiB   3008/17182 files  160.3 MB/s  testdata/small/d16/s-5008.dat
+     4907/5113 MiB   4009/17182 files  151.3 MB/s  testdata/small/d2/s-3714.dat
+     4919/5113 MiB   4783/17182 files  143.3 MB/s  testdata/small/d22/s-4054.dat
+     4938/5113 MiB   5975/17182 files  136.3 MB/s  testdata/small/d27/s-13723.dat
+     4957/5113 MiB   7228/17182 files  130.0 MB/s  testdata/small/d31/s-12191.dat
+     4976/5113 MiB   8419/17182 files  124.2 MB/s  testdata/small/d35/s-7075.dat
+     4997/5113 MiB   9750/17182 files  119.1 MB/s  testdata/small/d4/s-9988.dat
+     5015/5113 MiB  10940/17182 files  114.3 MB/s  testdata/small/d44/s-4716.dat
+     5037/5113 MiB  12337/17182 files  110.0 MB/s  testdata/small/d5/s-1157.dat
+     5057/5113 MiB  13617/17182 files  106.1 MB/s  testdata/small/d54/s-11510.dat
+     5071/5113 MiB  14522/17182 files  102.3 MB/s  testdata/small/d57/s-4665.dat
+     5093/5113 MiB  15924/17182 files   98.9 MB/s  testdata/small/d62/s-11710.dat
+    OK: 17182 files match
+==> /volume8
+      272/5113 MiB      9/17182 files  142.5 MB/s  testdata/large/64m-10.bin
+      542/5113 MiB      9/17182 files  142.0 MB/s  testdata/large/64m-10.bin
+      805/5113 MiB      9/17182 files  140.6 MB/s  testdata/large/64m-10.bin
+     1027/5113 MiB     10/17182 files  134.6 MB/s  testdata/large/64m-11.bin
+     1284/5113 MiB     11/17182 files  134.6 MB/s  testdata/large/64m-12.bin
+     1505/5113 MiB     12/17182 files  131.5 MB/s  testdata/large/64m-13.bin
+     1739/5113 MiB     14/17182 files  130.2 MB/s  testdata/large/64m-15.bin
+     2006/5113 MiB     15/17182 files  131.5 MB/s  testdata/large/64m-2.bin
+     2254/5113 MiB     18/17182 files  131.3 MB/s  testdata/large/64m-5.bin
+     2518/5113 MiB     21/17182 files  132.0 MB/s  testdata/large/64m-8.bin
+     2829/5113 MiB     32/17182 files  134.9 MB/s  testdata/medium/m-106.bin
+     3103/5113 MiB    111/17182 files  135.6 MB/s  testdata/medium/m-178.bin
+     3394/5113 MiB    151/17182 files  136.9 MB/s  testdata/medium/m-213.bin
+     3767/5113 MiB    305/17182 files  141.1 MB/s  testdata/medium/m-352.bin
+     4069/5113 MiB    367/17182 files  142.2 MB/s  testdata/medium/m-408.bin
+     4331/5113 MiB    397/17182 files  141.9 MB/s  testdata/medium/m-435.bin
+     4649/5113 MiB    590/17182 files  143.4 MB/s  testdata/medium/m-609.bin
+     4864/5113 MiB   1257/17182 files  141.7 MB/s  testdata/small/d1/s-7361.dat
+     4880/5113 MiB   2265/17182 files  134.7 MB/s  testdata/small/d13/s-653.dat
+     4906/5113 MiB   3924/17182 files  128.6 MB/s  testdata/small/d2/s-13506.dat
+     4924/5113 MiB   5066/17182 files  122.9 MB/s  testdata/small/d23/s-5591.dat
+     4946/5113 MiB   6472/17182 files  117.9 MB/s  testdata/small/d29/s-12829.dat
+     4966/5113 MiB   7785/17182 files  113.2 MB/s  testdata/small/d33/s-14817.dat
+     4989/5113 MiB   9236/17182 files  109.0 MB/s  testdata/small/d38/s-9894.dat
+     5011/5113 MiB  10685/17182 files  105.1 MB/s  testdata/small/d43/s-4779.dat
+     5030/5113 MiB  11900/17182 files  101.4 MB/s  testdata/small/d48/s-1584.dat
+     5050/5113 MiB  13155/17182 files   98.1 MB/s  testdata/small/d52/s-14388.dat
+     5066/5113 MiB  14207/17182 files   94.9 MB/s  testdata/small/d56/s-15992.dat
+     5091/5113 MiB  15792/17182 files   92.1 MB/s  testdata/small/d61/s-4093.dat
+     5113/5113 MiB  17176/17182 files   89.4 MB/s  testdata/small/d9/s-9993.dat
+    OK: 17182 files match
+```
