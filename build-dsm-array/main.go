@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syno-ugreen/internal/testfiles"
+	"syno-ugreen/internal/version"
 	"syscall"
 )
 
@@ -57,10 +58,12 @@ On DSM, as root:
 Anywhere:
   create <volume folder>...   write the test data
   verify <volume folder>...   check the test data
+  version                     print the version
 
 Flags:
 `)
 	flag.PrintDefaults()
+	fmt.Fprintf(os.Stderr, "\nVersion: %s\n", version.String())
 }
 
 func main() {
@@ -78,6 +81,10 @@ func main() {
 	}
 	// Flags may also follow the command: build-dsm-array status -tier full.
 	command := flag.Arg(0)
+	if command == "version" {
+		fmt.Println("build-dsm-array", version.String())
+		return
+	}
 	if err := flag.CommandLine.Parse(flag.Args()[1:]); err != nil {
 		os.Exit(2)
 	}

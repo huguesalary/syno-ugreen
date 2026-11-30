@@ -34,6 +34,7 @@ import (
 	"path/filepath"
 	"slices"
 	"syno-ugreen/internal/testfiles"
+	"syno-ugreen/internal/version"
 	"time"
 )
 
@@ -82,6 +83,8 @@ Convert, one step at a time:
   simulate-cleanup     remove what a failed simulation left
   verify VOLUME...     check build-dsm-array's test files on a volume
 
+  version              print the version
+
 `
 
 func lookPath(name string) (string, error) { return exec.LookPath(name) }
@@ -127,11 +130,16 @@ func run(args []string) int {
 	flags.Usage = func() {
 		fmt.Fprint(os.Stderr, usage)
 		printFlags(os.Stderr, sections)
+		fmt.Fprintf(os.Stderr, "\nVersion: %s\n", version.String())
 	}
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	command := flags.Arg(0)
+	if command == "version" {
+		fmt.Println("syno-ugreen", version.String())
+		return 0
+	}
 	if command != "" {
 		// Parse the words after the command too, so flags work on either side of it.
 		if err := flags.Parse(flags.Args()[1:]); err != nil {
@@ -357,7 +365,7 @@ func openRunLog(dir, command string, args []string) (io.Writer, func()) {
 	if err != nil {
 		return os.Stdout, noop
 	}
-	fmt.Fprintf(logFile, "\n#### %s syno-ugreen %v\n", time.Now().Format(time.RFC3339), args)
+	fmt.Fprintf(logFile, "\n#### %s syno-ugreen %s %v\n", time.Now().Format(time.RFC3339), version.String(), args)
 	return io.MultiWriter(os.Stdout, logFile), func() { logFile.Close() }
 }
 

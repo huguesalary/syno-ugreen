@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syno-ugreen/internal/mdadm"
 	"syno-ugreen/internal/testfiles"
+	"syno-ugreen/internal/version"
 	"time"
 )
 
@@ -61,7 +62,8 @@ func (s *Suite) deviceTypes() (map[string]string, error) {
 type Result struct {
 	Result   string    `json:"result"` // PASS, FAIL or SKIP
 	Date     time.Time `json:"date"`
-	DSM      string    `json:"dsm,omitempty"` // NAS model and DSM release
+	DSM      string    `json:"dsm,omitempty"`     // NAS model and DSM release
+	Version  string    `json:"version,omitempty"` // build-dsm-array version that checked it
 	Problems []string  `json:"problems,omitempty"`
 }
 
@@ -957,7 +959,7 @@ func (s *Suite) Check(caseName string) error {
 	if err != nil {
 		return err
 	}
-	r := Result{Result: "PASS", Date: time.Now().UTC(), DSM: dsmRelease(), Problems: problems}
+	r := Result{Result: "PASS", Date: time.Now().UTC(), DSM: dsmRelease(), Version: version.String(), Problems: problems}
 	if len(problems) > 0 {
 		r.Result = "FAIL"
 	}
