@@ -25,15 +25,15 @@ I will go eventually go back and keep cleaning up AI'ism where needed.
 
 toc::[]
 
-== Supported conversions
+=== Supported conversions
 
 The table below shows which conversions I tested. 
 
-They were tested on Synology `DS918+` running `DSM 7.4.1-90080 Update 2` and UGREEN `DXP4800 Pro` running `ugreenS 1.21.1.0016`.
+They were tested on Synology `DS918+` running `DSM 7.4.1-90080 Update 2` and UGREEN `DXP4800 Pro` running `UGOS 1.21.1.0016`.
 
 [cols="2,2,1,3,3,3",options="header,footer"]
 |===
-| Case | DSM pool | Disks | Volumes | md array(s) DSM builds | ugreenS pool after conversion
+| Case | DSM pool | Disks | Volumes | md array(s) DSM builds | UGOS pool after conversion
 
 | `basic-1`
 | Basic
@@ -111,7 +111,7 @@ DSM pool:: The type of storage pool you can choose from in the DSM UI.
 Disks:: The number of disks involved in the storage pool.
 Volumes:: The type of volumes that were created in the storage pool.
 md array(s) DSM builds:: What DSM actually built (using `mdadm`).
-ugreenS pool after conversion:: The corresponding type of storage pool in ugreenS.
+UGOS pool after conversion:: The corresponding type of storage pool in UGOS.
 
 For each one of these test cases:
 
@@ -124,7 +124,7 @@ For each one of these test cases:
 * Remounted the drives.
 * Verified the integrity of the data.
 
-== How to use
+=== How to use
 
 Here's the process, broadly speaking:
 
@@ -134,9 +134,9 @@ Yes, I hear you, you're here because you _don't want to waste time_ backing up y
 +
 . Shutdown your Synology NAS
 . Shutdown your UGREEN NAS
-. Remove the drives from the Synology and *label them with a number* footnote:[While you don't necessarily need to plug drives in the same order, why take the chance? Numbering is also useful when, like me, you have a RAID 10 setup, and want to test `syno-ugreen` on _one_ set of the RAID 0 making up the RAID 10.] (painter's tape is great for that).
-. Insert the drives into into the UGREEN
-. Copy `syno-ugreen` to the UGREEN
+. Remove the drives from the Synology and *label them with a number* (painter's tape is great for that).
+. Insert the drives, in order, into into the UGREEN footnote:[While you don't necessarily need to plug drives in the same order, why take the chance? Numbering is also useful when, like me, you have a RAID 10 setup, and want to test `syno-ugreen` on _one_ set of the RAID 0 making up the RAID 10.]
+. Copy/Download `syno-ugreen` to the UGREEN (https://github.com/huguesalary/syno-ugreen/releases/tag/v0.1.0[find compiled binaries here^])
 . Run, in order
 .. `syno-ugreen inspect`
 .. (in very rare cases: `syno-ugreen consolidate`)
@@ -148,25 +148,30 @@ Yes, I hear you, you're here because you _don't want to waste time_ backing up y
 
 `syno-ugreen` works in phases. I did this to make it easier to rollback if any unexpected error occurs.
 
-=== `inspect`
+==== `inspect`
 
 The `inspect` phase will output information about the Synology storage pools detected, and what command to run next to start the conversion.
 
-=== `consolidate`
+==== `consolidate`
 
 The `consolidate` phase is only needed if your storage pool is an SHR with disks of different sizes. `syno-ugreen` will let you know if you need to run it.
 
-=== `phase` `n`
+==== `phase` `n`
 
 "Phases" are what 
 
 Each `phase1`, `phase2`, `phase3` and `phase4` must be run one after the other. Each phase indicates which one must be called next.
 
-=== `rollback`
+==== `status`
+
+`staus` show which steps are done.
+
+==== `rollback`
 
 At any point in time, you can run the `rollback` command and your disks will be restored to the state they were in originally.
 
-== Command line help
+[[commandline]]
+=== Command line help
 
 ```
 syno-ugreen: convert a Synology (DSM) storage pool into a UGREEN (UGOS) pool, in place
@@ -219,9 +224,9 @@ Flags (Testing):
 
 Simply running `syno-ugreen inspect`, reading and following the instructions is enough.
 
-== Example output
+=== Example output
 
-To give you an idea of what to expect when using `syno-ugreen`, below is a (slightly anonymized) paste of a test conversion of one of the more involved scenarios (`shr-sizes-3`), an SHR storage pool, with 3 disks, but one smaller than the other 2.
+To give you an idea of what to expect when using `syno-ugreen`, below is a paste of a test conversion of one of the more involved scenarios (`shr-sizes-3`), an SHR storage pool, with 3 disks, but one smaller than the other 2.
 
 If you actually read it, you'll even notice I lost my SSH session in the middle of the `consolidate` step. That didn't cause any issues.
 
