@@ -226,8 +226,8 @@ To give you an idea of what to expect when using `syno-ugreen`, below is a (slig
 If you actually read it, you'll even notice I lost my SSH session in the middle of the `consolidate` step. That didn't cause any issues.
 
 ```ansi
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m ./syno-ugreen-linux-amd64 inspect
-\e[1;34m==> Pool from "dsm-nas": SHR (2 arrays) on 3 disks\e[0m
+root@DXP4800PRO-NAS:~# ./syno-ugreen-linux-amd64 inspect
+==> Pool from "dsm-nas": SHR (2 arrays) on 3 disks
     disk   /dev/sda         128 GB  serial SSDSERIAL0001
     disk   /dev/sdb         128 GB  serial SSDSERIAL0002
     disk   /dev/sdc         108 GB  serial SSDSERIAL0003
@@ -238,85 +238,85 @@ If you actually read it, you'll even notice I lost my SSH session in the middle 
       $S consolidate   # first: SHR over several arrays
       $S inspect
 
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m S="./syno-ugreen-linux-amd64 --array-uuid 11111111:22222222:33333333:44444444"
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S inspect
-\e[1;34m==> Array 11111111:22222222:33333333:44444444\e[0m
+root@DXP4800PRO-NAS:~# S="./syno-ugreen-linux-amd64 --array-uuid 11111111:22222222:33333333:44444444"
+root@DXP4800PRO-NAS:~# $S inspect
+==> Array 11111111:22222222:33333333:44444444
     /dev/sda5    name=dsm-nas:2                        level=raid5   devices=3  events=7
     /dev/sdb5    name=dsm-nas:2                        level=raid5   devices=3  events=7
     /dev/sdc5    name=dsm-nas:2                        level=raid5   devices=3  events=7
     not assembled
 
-\e[1;34m==> UGOS\e[0m
+==> UGOS
     pool pool2  md_name=UGREEN-DATA-x86_64-123456 vg=ug_A1B2C3_1795489559_pool2 md_uuid=aaaaaaaa:bbbbbbbb:cccccccc:dddddddd
     pool pool3  md_name=UGREEN-DATA-x86_64-123456 vg=ug_A1B2C3_1795850959_pool3 md_uuid=eeeeeeee:ffffffff:12121212:34343434
-\e[1;32m    OK: local md name: UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
-    OK: VG id: A1B2C3 (MAC address of eth1, the first network interface)\e[0m
+    OK: local md name: UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
+    OK: VG id: A1B2C3 (MAC address of eth1, the first network interface)
     next free: pool7 / volume7 at /volume7
 
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S preflight
-\e[1;34m==> Finding members of 11111111:22222222:33333333:44444444\e[0m
-\e[1;32m    OK: 3 members [/dev/sda5 /dev/sdb5 /dev/sdc5], level raid5, events 7\e[0m
+root@DXP4800PRO-NAS:~# $S preflight
+==> Finding members of 11111111:22222222:33333333:44444444
+    OK: 3 members [/dev/sda5 /dev/sdb5 /dev/sdc5], level raid5, events 7
 
-\e[1;33mThese disks also hold other array(s):
-\e[1;33m  - 55555555:66666666:77777777:88888888 (name dsm-nas:3, raid1)
-\e[1;33mIf they are part of the same DSM pool (SHR on disks of different sizes), answer no and run consolidate first.
-\e[1;33mContinue with preflight anyway?\e[0m
-\e[1;33m    Type yes to continue: yes
+These disks also hold other array(s):
+  - 55555555:66666666:77777777:88888888 (name dsm-nas:3, raid1)
+If they are part of the same DSM pool (SHR on disks of different sizes), answer no and run consolidate first.
+Continue with preflight anyway?
+    Type yes to continue: yes
 
-\e[1;34m==> UGOS side\e[0m
-\e[1;32m    OK: md name UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
+==> UGOS side
+    OK: md name UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
     OK: VG id A1B2C3 (MAC address of eth1, the first network interface)
-    OK: unit storage_serv.service, md name UGREEN-DATA-x86_64-123456, VG ug_A1B2C3_1796011878_pool7, pool7/volume7 at /volume7\e[0m
+    OK: unit storage_serv.service, md name UGREEN-DATA-x86_64-123456, VG ug_A1B2C3_1796011878_pool7, pool7/volume7 at /volume7
 
-\e[1;34m==> Assembling read-write\e[0m
+==> Assembling read-write
 
-\e[1;33mAssemble [/dev/sda5 /dev/sdb5 /dev/sdc5] as /dev/md2 READ-WRITE?\e[0m
-\e[1;33m    Type yes to continue: yes
+Assemble [/dev/sda5 /dev/sdb5 /dev/sdc5] as /dev/md2 READ-WRITE?
+    Type yes to continue: yes
     $ mdadm --assemble /dev/md2 /dev/sda5 /dev/sdb5 /dev/sdc5
       mdadm: /dev/md2 has been started with 3 drives.
     role 0  /dev/sda5  disk sda      serial SSDSERIAL0001
     role 1  /dev/sdb5  disk sdb      serial SSDSERIAL0002   -> disk_id 8, dev_ext "5"
     role 2  /dev/sdc5  disk sdc      serial SSDSERIAL0003
 
-\e[1;34m==> LVM on /dev/md2\e[0m
+==> LVM on /dev/md2
 
-\e[1;31mSTOPPED: volume group vg3 spans 2 arrays (e.g. SHR with disks of different sizes) - a UGOS pool is one array: run consolidate first, with --array-uuid of the array on all disks\e[0m
+STOPPED: volume group vg3 spans 2 arrays (e.g. SHR with disks of different sizes) - a UGOS pool is one array: run consolidate first, with --array-uuid of the array on all disks
 State: /root/syno-ugreen/11111111222222223333333344444444/state.json. Undo with: syno-ugreen --array-uuid 11111111:22222222:33333333:44444444 rollback
 
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S consolidate
-\e[1;34m==> Finding members of 11111111:22222222:33333333:44444444\e[0m
-\e[1;32m    OK: 3 members [/dev/sda5 /dev/sdb5 /dev/sdc5], level raid5, events 9\e[0m
+root@DXP4800PRO-NAS:~# $S consolidate
+==> Finding members of 11111111:22222222:33333333:44444444
+    OK: 3 members [/dev/sda5 /dev/sdb5 /dev/sdc5], level raid5, events 9
 
-\e[1;34m==> Assembling read-write\e[0m
-\e[1;32m    OK: already assembled read-write as /dev/md2 (clean) - reusing\e[0m
+==> Assembling read-write
+    OK: already assembled read-write as /dev/md2 (clean) - reusing
 
-\e[1;34m==> Other arrays of volume group vg3\e[0m
+==> Other arrays of volume group vg3
     $ mdadm --assemble --readonly /dev/md3 /dev/sda6 /dev/sdb6
       mdadm: /dev/md3 has been started with 2 drives.
     $ mdadm --readwrite /dev/md3
-\e[1;32m    OK: /dev/md3 (array 55555555:66666666:77777777:88888888, [/dev/sda6 /dev/sdb6]) is part of volume group vg3\e[0m
+    OK: /dev/md3 (array 55555555:66666666:77777777:88888888, [/dev/sda6 /dev/sdb6]) is part of volume group vg3
     $ vgchange --devices=/dev/md2,/dev/md3 -ay vg3
       WARNING: PV /dev/md2 in VG vg3 is using an old PV header, modify the VG to update.
       WARNING: PV /dev/md3 in VG vg3 is using an old PV header, modify the VG to update.
       3 logical volume(s) in volume group "vg3" now active
 
-\e[1;34m==> Space on /dev/md2\e[0m
+==> Space on /dev/md2
     /dev/md2    46656 extents,  46656 used
     /dev/md3     4576 extents,   3011 used
     to move: 3011 extents (12044 MiB), free on /dev/md2: 0 extents (0 MiB)
 
-\e[1;34m==> Planning: 3011 more extents (12044 MiB) must be freed by shrinking btrfs volumes\e[0m
+==> Planning: 3011 more extents (12044 MiB) must be freed by shrinking btrfs volumes
     $ mount -o ro,subvolid=5 /dev/vg3/volume_1 /mnt/syno-ugreen
     $ umount /mnt/syno-ugreen
     volume_1: 190464 MiB, uses 5197 MiB - shrink by 12044 MiB
 
-\e[1;33mConsolidate will:
-\e[1;33m  - shrink btrfs volume volume_1 from 190464 to 178420 MiB (it uses 5197 MiB)
-\e[1;33m  - move everything on /dev/md3 (array 55555555:66666666:77777777:88888888) onto /dev/md2 with pvmove, then take /dev/md3 out of volume group vg3 and stop it
-\e[1;33m  - the space on the other arrays is not used by UGOS afterwards; rollback puts them back into the volume group, but the data stays on /dev/md2\e[0m
-\e[1;33m    Type yes to continue: yes
+Consolidate will:
+  - shrink btrfs volume volume_1 from 190464 to 178420 MiB (it uses 5197 MiB)
+  - move everything on /dev/md3 (array 55555555:66666666:77777777:88888888) onto /dev/md2 with pvmove, then take /dev/md3 out of volume group vg3 and stop it
+  - the space on the other arrays is not used by UGOS afterwards; rollback puts them back into the volume group, but the data stays on /dev/md2
+    Type yes to continue: yes
 
-\e[1;34m==> Shrinking volume_1 to 178420 MiB\e[0m
+==> Shrinking volume_1 to 178420 MiB
     $ mount -o rw,subvolid=5 /dev/vg3/volume_1 /mnt/syno-ugreen
     $ btrfs filesystem resize 1:187086929920 /mnt/syno-ugreen
       Resize device id 1 (/dev/mapper/vg3-volume_1) from 186.00GiB to 174.24GiB
@@ -330,9 +330,9 @@ State: /root/syno-ugreen/11111111222222223333333344444444/state.json. Undo with:
       WARNING: updating PV header on /dev/md2 for VG vg3.
       WARNING: updating PV header on /dev/md3 for VG vg3.
       Logical volume vg3/volume_1 successfully resized.
-\e[1;32m    OK: volume_1 is 178420 MiB\e[0m
+    OK: volume_1 is 178420 MiB
 
-\e[1;34m==> Moving /dev/md3 onto /dev/md2 (this copies the data and can take hours; if it is interrupted, run consolidate again to resume)\e[0m
+==> Moving /dev/md3 onto /dev/md2 (this copies the data and can take hours; if it is interrupted, run consolidate again to resume)
     $ pvmove --devices=/dev/md2,/dev/md3 -i 15 /dev/md3 /dev/md2
       /dev/md3: Moved: 0.00%
       /dev/md3: Moved: 10.06%
@@ -344,76 +344,76 @@ State: /root/syno-ugreen/11111111222222223333333344444444/state.json. Undo with:
 Read from remote host 192.168.1.20: Connection reset by peer
 
 
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m S="./syno-ugreen-linux-amd64 --array-uuid 11111111:22222222:33333333:44444444"
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S inspect
-\e[1;34m==> Array 11111111:22222222:33333333:44444444\e[0m
+root@DXP4800PRO-NAS:~# S="./syno-ugreen-linux-amd64 --array-uuid 11111111:22222222:33333333:44444444"
+root@DXP4800PRO-NAS:~# $S inspect
+==> Array 11111111:22222222:33333333:44444444
     /dev/sda5    name=dsm-nas:2                        level=raid5   devices=3  events=33
     /dev/sdb5    name=dsm-nas:2                        level=raid5   devices=3  events=33
     /dev/sdc5    name=dsm-nas:2                        level=raid5   devices=3  events=33
     assembled as /dev/md2 (array_state clean), contains LVM2_member
 
-\e[1;34m==> UGOS\e[0m
+==> UGOS
     pool pool2  md_name=UGREEN-DATA-x86_64-123456 vg=ug_A1B2C3_1795489559_pool2 md_uuid=aaaaaaaa:bbbbbbbb:cccccccc:dddddddd
     pool pool3  md_name=UGREEN-DATA-x86_64-123456 vg=ug_A1B2C3_1795850959_pool3 md_uuid=eeeeeeee:ffffffff:12121212:34343434
-\e[1;32m    OK: local md name: UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
-    OK: VG id: A1B2C3 (MAC address of eth1, the first network interface)\e[0m
+    OK: local md name: UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
+    OK: VG id: A1B2C3 (MAC address of eth1, the first network interface)
     next free: pool7 / volume7 at /volume7
     state: last completed step "consolidate" (/root/syno-ugreen/11111111222222223333333344444444)
 
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S preflight
-\e[1;34m==> Finding members of 11111111:22222222:33333333:44444444\e[0m
-\e[1;32m    OK: 3 members [/dev/sda5 /dev/sdb5 /dev/sdc5], level raid5, events 33\e[0m
+root@DXP4800PRO-NAS:~# $S preflight
+==> Finding members of 11111111:22222222:33333333:44444444
+    OK: 3 members [/dev/sda5 /dev/sdb5 /dev/sdc5], level raid5, events 33
 
-\e[1;34m==> UGOS side\e[0m
-\e[1;32m    OK: md name UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
+==> UGOS side
+    OK: md name UGREEN-DATA-x86_64-123456 (NAS serial in /tmp/factory/sn.txt)
     OK: VG id A1B2C3 (MAC address of eth1, the first network interface)
-    OK: unit storage_serv.service, md name UGREEN-DATA-x86_64-123456, VG ug_A1B2C3_1796013191_pool7, pool7/volume7 at /volume7\e[0m
+    OK: unit storage_serv.service, md name UGREEN-DATA-x86_64-123456, VG ug_A1B2C3_1796013191_pool7, pool7/volume7 at /volume7
 
-\e[1;34m==> Assembling read-write\e[0m
-\e[1;32m    OK: already assembled read-write as /dev/md2 (clean) - reusing\e[0m
+==> Assembling read-write
+    OK: already assembled read-write as /dev/md2 (clean) - reusing
     role 0  /dev/sda5  disk sda      serial SSDSERIAL0001
     role 1  /dev/sdb5  disk sdb      serial SSDSERIAL0002   -> disk_id 8, dev_ext "5"
     role 2  /dev/sdc5  disk sdc      serial SSDSERIAL0003
 
-\e[1;34m==> LVM on /dev/md2\e[0m
+==> LVM on /dev/md2
     $ vgchange --devices=/dev/md2 -ay vg3
       3 logical volume(s) in volume group "vg3" now active
     vg3/syno_vg_reserved_area: no filesystem - left as it is
     vg3/volume_1: btrfs, label "2026.11.30-04:02:47\\ v90080" -> volume7 at /volume7
     vg3/volume_2: ext4, label "1.44.1-90080" -> volume8 at /volume8
-\e[1;32m    OK: volume group vg3 -> ug_A1B2C3_1796013191_pool7, 2 volume(s)\e[0m
+    OK: volume group vg3 -> ug_A1B2C3_1796013191_pool7, 2 volume(s)
     original names (rollback restores them): md "dsm-nas:2", partition names ["" "" ""], and the volume names and labels above
 
-\e[1;34m==> Recording manifest of volume_1 (300 random files + subvolume/data summary)\e[0m
+==> Recording manifest of volume_1 (300 random files + subvolume/data summary)
     $ mount -o ro,subvolid=5 /dev/vg3/volume_1 /mnt/syno-ugreen
     hashed 29/262 files
     $ umount /mnt/syno-ugreen
-\e[1;32m    OK: volume_1: 262 files sampled, 2 summary lines\e[0m
+    OK: volume_1: 262 files sampled, 2 summary lines
 
-\e[1;34m==> Recording manifest of volume_2 (300 random files + subvolume/data summary)\e[0m
+==> Recording manifest of volume_2 (300 random files + subvolume/data summary)
     $ mount -o ro /dev/vg3/volume_2 /mnt/syno-ugreen
     hashed 45/283 files
     hashed 46/283 files
     hashed 50/283 files
     hashed 63/283 files
     $ umount /mnt/syno-ugreen
-\e[1;32m    OK: volume_2: 283 files sampled, 0 summary lines\e[0m
+    OK: volume_2: 283 files sampled, 0 summary lines
 
-\e[1;34m==> Preflight done. Next: phase1\e[0m
+==> Preflight done. Next: phase1
 
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S phase1
-\e[1;34m==> Phase 1: nothing to do - the array already holds LVM\e[0m
+root@DXP4800PRO-NAS:~# $S phase1
+==> Phase 1: nothing to do - the array already holds LVM
 
-\e[1;34m==> Phase 1 done. Next: phase2\e[0m
+==> Phase 1 done. Next: phase2
 
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S phase2
-\e[1;34m==> Phase 2: rename the volume group and its volumes to UGOS's names\e[0m
+root@DXP4800PRO-NAS:~# $S phase2
+==> Phase 2: rename the volume group and its volumes to UGOS's names
     volume group vg3 -> ug_A1B2C3_1796013191_pool7 (tag ug_A1B2C3_1796013191_pool7)
     volume volume_1 -> volume7 (tag /volume7)
     volume volume_2 -> volume8 (tag /volume8)
 
-\e[1;33mStop storage_serv.service and rename the volume group and volumes as above? (rollback renames them back)\e[0m
-\e[1;33m    Type yes to continue: yes
+Stop storage_serv.service and rename the volume group and volumes as above? (rollback renames them back)
+    Type yes to continue: yes
     $ systemctl stop storage_serv.service
     $ vgchange --devices=/dev/md2 -an vg3
       0 logical volume(s) in volume group "vg3" now active
@@ -433,30 +433,30 @@ Read from remote host 192.168.1.20: Connection reset by peer
       3 logical volume(s) in volume group "ug_A1B2C3_1796013191_pool7" now active
     $ mount -o ro,subvolid=5 /dev/ug_A1B2C3_1796013191_pool7/volume7 /mnt/syno-ugreen
     checked 26/262 sampled files
-\e[1;32m    OK: 262 sampled files identical; 1 subvolumes and data bytes used unchanged (after rename)\e[0m
+    OK: 262 sampled files identical; 1 subvolumes and data bytes used unchanged (after rename)
     $ umount /mnt/syno-ugreen
     $ mount -o ro /dev/ug_A1B2C3_1796013191_pool7/volume8 /mnt/syno-ugreen
     checked 45/283 sampled files
     checked 46/283 sampled files
     checked 49/283 sampled files
     checked 61/283 sampled files
-\e[1;32m    OK: 283 sampled files identical (after rename)\e[0m
+    OK: 283 sampled files identical (after rename)
     $ umount /mnt/syno-ugreen
 
-\e[1;34m==> Phase 2 done (storage_serv.service stays STOPPED until phase4). Next: phase3\e[0m
+==> Phase 2 done (storage_serv.service stays STOPPED until phase4). Next: phase3
 
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S phase3
-\e[1;34m==> Phase 3: rename md to UGREEN-DATA-x86_64-123456, name partitions, label each volume pool7, enable ugacl\e[0m
+root@DXP4800PRO-NAS:~# $S phase3
+==> Phase 3: rename md to UGREEN-DATA-x86_64-123456, name partitions, label each volume pool7, enable ugacl
 
-\e[1;33mReassemble /dev/md2 as UGREEN-DATA-x86_64-123456, set partition names to 'primary', label each volume pool7 and turn on UGOS's filesystem features (ugacl; for ext4 also dir_index, quota and project; rollback turns them off)?\e[0m
-\e[1;33m    Type yes to continue: yes
+Reassemble /dev/md2 as UGREEN-DATA-x86_64-123456, set partition names to 'primary', label each volume pool7 and turn on UGOS's filesystem features (ugacl; for ext4 also dir_index, quota and project; rollback turns them off)?
+    Type yes to continue: yes
     $ vgchange --devices=/dev/md2 -an ug_A1B2C3_1796013191_pool7
       0 logical volume(s) in volume group "ug_A1B2C3_1796013191_pool7" now active
     $ mdadm --stop /dev/md2
       mdadm: stopped /dev/md2
     $ mdadm --assemble /dev/md2 --update=name --name=UGREEN-DATA-x86_64-123456 /dev/sda5 /dev/sdb5 /dev/sdc5
       mdadm: /dev/md2 has been started with 3 drives.
-\e[1;32m    OK: all 3 members named UGREEN-DATA-x86_64-123456\e[0m
+    OK: all 3 members named UGREEN-DATA-x86_64-123456
     /dev/sda5: "dos" partition table, which has no partition names - skipped
     /dev/sdb5: "dos" partition table, which has no partition names - skipped
     /dev/sdc5: "dos" partition table, which has no partition names - skipped
@@ -465,34 +465,34 @@ Read from remote host 192.168.1.20: Connection reset by peer
       3 logical volume(s) in volume group "ug_A1B2C3_1796013191_pool7" now active
     $ btrfs filesystem label /dev/ug_A1B2C3_1796013191_pool7/volume7 pool7
     $ btrfstune --ugacl 1 /dev/ug_A1B2C3_1796013191_pool7/volume7
-\e[1;32m    OK: volume7: label pool7, UGOS features on (ugacl turned on now)\e[0m
+    OK: volume7: label pool7, UGOS features on (ugacl turned on now)
     $ e2label /dev/ug_A1B2C3_1796013191_pool7/volume8 pool7
     $ tune2fs -O dir_index /dev/ug_A1B2C3_1796013191_pool7/volume8
       tune2fs 1.47.0 (5-Feb-2023)
     $ tune2fs -O '^dir_index' /dev/ug_A1B2C3_1796013191_pool7/volume8
       tune2fs 1.47.0 (5-Feb-2023)
-\e[1;33m    WARN: /dev/ug_A1B2C3_1796013191_pool7/volume8: its directory indexes don't match a UGOS kernel's (Problem in HTREE directory inode 393245: block #1 has bad max hash) - dir_index left off; the kernel then ignores them and reads those directories in full\e[0m
+    WARN: /dev/ug_A1B2C3_1796013191_pool7/volume8: its directory indexes don't match a UGOS kernel's (Problem in HTREE directory inode 393245: block #1 has bad max hash) - dir_index left off; the kernel then ignores them and reads those directories in full
     $ tune2fs -O ugacl /dev/ug_A1B2C3_1796013191_pool7/volume8
       tune2fs 1.47.0 (5-Feb-2023)
     $ tune2fs -O quota,project -Q usrquota,grpquota,prjquota /dev/ug_A1B2C3_1796013191_pool7/volume8
       tune2fs 1.47.0 (5-Feb-2023)
-\e[1;32m    OK: volume8: label pool7, UGOS features on (ugacl, quota, project turned on now)\e[0m
+    OK: volume8: label pool7, UGOS features on (ugacl, quota, project turned on now)
     $ mount -o ro,subvolid=5 /dev/ug_A1B2C3_1796013191_pool7/volume7 /mnt/syno-ugreen
     checked 26/262 sampled files
-\e[1;32m    OK: 262 sampled files identical; 1 subvolumes and data bytes used unchanged (after rename/label)\e[0m
+    OK: 262 sampled files identical; 1 subvolumes and data bytes used unchanged (after rename/label)
     $ umount /mnt/syno-ugreen
     $ mount -o ro /dev/ug_A1B2C3_1796013191_pool7/volume8 /mnt/syno-ugreen
     checked 45/283 sampled files
     checked 46/283 sampled files
     checked 50/283 sampled files
     checked 61/283 sampled files
-\e[1;32m    OK: 283 sampled files identical (after rename/label)\e[0m
+    OK: 283 sampled files identical (after rename/label)
     $ umount /mnt/syno-ugreen
 
-\e[1;34m==> Phase 3 done. Next: phase4\e[0m
+==> Phase 3 done. Next: phase4
 
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m $S phase4
-\e[1;34m==> Phase 4: register pool7 in UGOS and let it assemble + mount\e[0m
+root@DXP4800PRO-NAS:~# $S phase4
+==> Phase 4: register pool7 in UGOS and let it assemble + mount
     pool:   name=pool7 md_uuid=11111111:22222222:33333333:44444444 md_name=UGREEN-DATA-x86_64-123456 level=raid5 array_size=195693641728 raid_devices=3 array_version=1.2
             members=[{"disk_id":7,"dev_ext":"5"},{"disk_id":8,"dev_ext":"5"},{"disk_id":11,"dev_ext":"5"}]
             vg_name=ug_A1B2C3_1796013191_pool7 vg_tags=ug_A1B2C3_1796013191_pool7 vg_uuid=AAAAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAAA7 vg_size=195689447424
@@ -531,37 +531,37 @@ Read from remote host 192.168.1.20: Connection reset by peer
                extra = {"filesystem":"btrfs","fsuuid":"22222222-2222-2222-2222-222222222222","setting":{"capacity_notify":{"percent":10}},"is_home":true}
 
 
-\e[1;33mBack up /etc/nas_storage/storage_db.db, insert these rows, then start storage_serv.service?\e[0m
-\e[1;33m    Type yes to continue: yes
-\e[1;32m    OK: database backed up to /root/syno-ugreen/11111111222222223333333344444444/storage_db.db.20261129-205353
-\e[1;32m    OK: rows inserted\e[0m
+Back up /etc/nas_storage/storage_db.db, insert these rows, then start storage_serv.service?
+    Type yes to continue: yes
+    OK: database backed up to /root/syno-ugreen/11111111222222223333333344444444/storage_db.db.20261129-205353
+    OK: rows inserted
     $ vgchange --devices=/dev/md2 -an ug_A1B2C3_1796013191_pool7
       0 logical volume(s) in volume group "ug_A1B2C3_1796013191_pool7" now active
     $ mdadm --stop /dev/md2
       mdadm: stopped /dev/md2
     $ systemctl start storage_serv.service
 
-\e[1;34m==> Waiting for ugvolume to assemble and mount pool7\e[0m
+==> Waiting for ugvolume to assemble and mount pool7
       storage_serv_ugvolume[447922]: ERROR 2026-11-29 20:53:55.523402 storage_serv/job/ugvolume/private.go:245 raiddevice.RaidAssemble(raid:/dev/md1,disks:[]) error: empty disk list#012storage_serv/internal/raiddevice/mdadm.Ra...
       storage_serv_ugvolume[447922]: ERROR 2026-11-29 20:53:55.523489 storage_serv/job/ugvolume/private.go:245 raiddevice.RaidAssemble(raid:/dev/md1,disks:[]) error: empty disk list#012storage_serv/internal/raiddevice/mdadm.Ra...
       storage_serv_ugvolume[447922]: INFO 2026-11-29 20:53:55.523499 storage_serv/job/ugvolume/private.go:216 start process pool[6]pool7 level raid5 rDevices 3 with 2 volumes
       storage_serv_ugvolume[447922]: INFO 2026-11-29 20:53:55.681884 storage_serv/job/ugvolume/private.go:251 pool[pool7] /dev/md1 assemble by 3 disks
       storage_serv_ugvolume[447922]: INFO 2026-11-29 20:53:56.043547 storage_serv/job/ugvolume/private.go:410 pool[pool7] volume[volume7] mntPath /volume7 has mounted at /volume7
       storage_serv_ugvolume[447922]: INFO 2026-11-29 20:53:56.138063 storage_serv/job/ugvolume/private.go:410 pool[pool7] volume[volume8] mntPath /volume8 has mounted at /volume8
-\e[1;32m    OK: UGOS assembled pool7 and mounted volume7 at /volume7
-\e[1;32m    OK: UGOS assembled pool7 and mounted volume8 at /volume8\e[0m
+    OK: UGOS assembled pool7 and mounted volume7 at /volume7
+    OK: UGOS assembled pool7 and mounted volume8 at /volume8
 
-\e[1;34m==> Enabling btrfs quota on /volume7 (UGOS's file manager needs it for shared folders)\e[0m
+==> Enabling btrfs quota on /volume7 (UGOS's file manager needs it for shared folders)
     $ btrfs quota enable /volume7
     $ btrfs qgroup clear-stale /volume7
 
-\e[1;34m==> Done. Check UGOS > Storage, then reboot once to confirm. Recommended: btrfs scrub start -r /volume7\e[0m
+==> Done. Check UGOS > Storage, then reboot once to confirm. Recommended: btrfs scrub start -r /volume7
 ```
 
 After the test conversion, I always verify the data isn't corrupted:
 
 ```ansi
-\e[1;97mroot@DXP4800PRO-NAS:~#\e[0m ./make-test-data-linux-amd64 verify /volume7 /volume8
+root@DXP4800PRO-NAS:~# ./make-test-data-linux-amd64 verify /volume7 /volume8
 ==> /volume
       356/5113 MiB      8/17182 files  186.5 MB/s  testdata/large/64m-1.bin
       636/5113 MiB      8/17182 files  166.6 MB/s  testdata/large/64m-1.bin
