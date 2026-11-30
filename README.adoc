@@ -25,7 +25,7 @@ I will go eventually go back and keep cleaning up AI'ism where needed.
 
 toc::[]
 
-=== Supported conversions
+== Supported conversions
 
 The table below shows which conversions I tested. 
 
@@ -124,7 +124,7 @@ For each one of these test cases:
 * Remounted the drives.
 * Verified the integrity of the data.
 
-=== How to use
+== How to use
 
 Here's the process, broadly speaking:
 
@@ -148,32 +148,32 @@ Yes, I hear you, you're here because you _don't want to waste time_ backing up y
 
 `syno-ugreen` works in phases. I did this to make it easier to rollback if any unexpected error occurs.
 
-==== `inspect`
+=== `inspect`
 
 The `inspect` phase will output information about the Synology storage pools detected, and what command to run next to start the conversion.
 
-==== `consolidate`
+=== `consolidate`
 
 The `consolidate` phase is only needed if your storage pool is an SHR with disks of different sizes. `syno-ugreen` will let you know if you need to run it.
 
-==== `preflight`
+=== `preflight`
 
 The `preflight` phase check the array and records the hash of a random sample of files to verify the integrity of data after the migration.
 
-==== `phase` `n`
+=== `phase` `n`
 
 Each `phase1`, `phase2`, `phase3` and `phase4` must be run one after the other. Each phase indicates which one must be called next.
 
-==== `status`
+=== `status`
 
 `staus` show which steps are done.
 
-==== `rollback`
+=== `rollback`
 
 At any point in time, you can run the `rollback` command and your disks will be restored to the state they were in originally.
 
 [[commandline]]
-=== Command line help
+== Command line help
 
 ```
 syno-ugreen: convert a Synology (DSM) storage pool into a UGREEN (UGOS) pool, in place
@@ -226,7 +226,7 @@ Flags (Testing):
 
 Simply running `syno-ugreen inspect`, reading and following the instructions is enough.
 
-=== Example output
+== Example output
 
 To give you an idea of what to expect when using `syno-ugreen`, below is a paste of a test conversion of one of the more involved scenarios (`shr-sizes-3`), an SHR storage pool, with 3 disks, but one smaller than the other 2.
 
