@@ -156,6 +156,10 @@ The `inspect` phase will output information about the Synology storage pools det
 
 The `consolidate` phase is only needed if your storage pool is an SHR with disks of different sizes. `syno-ugreen` will let you know if you need to run it.
 
+==== `preflight`
+
+The `preflight` phase check the array and records the hash of a random sample of files to verify the integrity of data after the migration.
+
 ==== `phase` `n`
 
 "Phases" are what 
